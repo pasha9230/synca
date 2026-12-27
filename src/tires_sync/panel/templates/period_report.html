@@ -9,6 +9,7 @@
 {% set p_ok, z_ok, b_ok = shows("profit"), shows("purchase"), shows("bonus") %}{% set hide = [] if p_ok else ["profit", "net", "margin", "net_margin", "expense_share", "net_per_tyre"] %}{% if not b_ok %}{% set hide = hide + ["terms"] %}{% endif %}{% set ftab = "report" %}{% include "_finance_tabs.html" %}
 {% set post_ok = can_post("finance_report_issue") %}
 {% set hidden %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% if kept %}<input type="hidden" name="report_id" value="{{ kept.id }}">{% endif %}{% endset %}
+{% from "_period_btn.html" import period_btn %}{{ period_btn(start, end) }}
 <form method="get" action="/finance/report" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)" data-report-filters>
 <label class="field"><span class="label">Период</span><select class="select" name="kind">{% for key, label in kinds.items() %}<option value="{{ key }}"{% if key == kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
 <label class="field"><span class="label">С (любой день недели / месяца)</span><input class="input" type="date" name="from" value="{{ start }}"></label>
@@ -95,7 +96,7 @@
 <span class="small muted">{% if not can_close %}Период ещё не закончился.{% elif open_n %}Сначала разберите «Требует решения» ({{ open_n }}).{% elif r.split_error %}Раздел прибыли не посчитан.{% else %}Фиксирует раздел прибыли (как «Закрыть период» в «Разделе прибыли») и этот отчёт. Неделя на стыке месяцев закрывается двумя частями по границе месяца; месяц из уже закрытых недель — их сводка.{% endif %}</span></form>{% endif %}
 
 <section class="card" style="margin-bottom:var(--s-4)" data-report-fixes><div class="card-head"><h3>Корректировки</h3><span class="sub">исправления закрытого периода в следующих</span></div><div class="card-body">
-{% if fixes %}<ul class="small">{% for a in fixes %}<li>{{ a.day|day }} · аккаунт {{ a.account }} · {{ a.amount|money }} · {{ a.reason }}</li>{% endfor %}</ul>{% else %}<p class="small muted">Корректировок этого периода нет.</p>{% endif %}
+{% if fixes %}<ul class="small">{% for a in fixes %}<li>{{ a.day|day }} · {% if a.account == "@points" %}точкам (все каналы){% else %}аккаунт {{ a.account }}{% endif %} · {{ a.amount|money }} · {{ a.reason }}</li>{% endfor %}</ul>{% else %}<p class="small muted">Корректировок этого периода нет.</p>{% endif %}
 <p class="small">Добавить — в <a href="/finance/split">«Разделе прибыли» → «Корректировки»</a> датой после конца периода, с выбором «Исправляет период».</p></div></section>
 
 <section class="card" style="margin-bottom:var(--s-4)" data-report-history><div class="card-head"><h3>История отчётов</h3></div><div class="card-body table-x">

@@ -26,9 +26,10 @@ MOSCOW_AUDIT = frozenset({
     "delivery_assign", "delivery_remove", "delivery_seen", "delivery_money", "delivery_collect", "delivery_drop", "delivery_expense", "delivery_partial", "b2b_cash_driver",   # «Доставки» и панель водителя (delivery, 2026-12-17): local_iso
     "supplier_mail_template", "supplier_mail_sent", "supplier_returns_schedule", "supplier_returns_draft",                  # «Письма поставщику» (supplier_mail, 2026-12-08): local_iso
     "bot_callback", "bot_order", "bot_reply", "bot_settings", "tg_route", "bot_setup", "bot_ask_sent", "bot_cancel_ask", "bot_partner_lead", "bot_consent", "bot_forget", "bot_cars", "bot_lost", "bot_redelivered",   # the bot-seller (bot.py, routes_bot): local_iso
-    "point_cash", "point_cash_confirm", "point_cash_cancel", "point_cash_over",            # «Сняли с кассы» (point_cash): local_iso
+    "point_cash", "point_cash_confirm", "point_cash_cancel",                               # «Сняли с кассы» (point_cash): local_iso
     "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed", "site_order_patch", "site_client", "site_offer_unavailable",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
+    "points_late_counted", "points_late_undone",                      # «Учесть в следующем периоде» (finance_split.count_points_late): local_iso
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved", "sales_terms_recount", "sales_terms_recount_undo",
     "finance_import_link", "finance_import_link_undo",              # «Повтор импорта» (import_link.choose): local_iso      # «Изменить цену просмотра» (ads_bid_set): local_iso
     "calc_terms_general_ezh", "calc_terms_general_ezh_undo",          # «ЕЖ для всех товаров» (calc_terms.add_general_ezh): local_iso      # «Изменить цену просмотра» (ads_bid_set): local_iso
@@ -312,6 +313,20 @@ def create_app(config: dict) -> Flask:
             return "Вчера"
         return "%d %s%s" % (at.day, months[at.month - 1], "" if at.year == today.year else " %d" % at.year)
 
+    def period_label(start, end):
+        """A period on a button: 1–17 декабря, 27 ноября – 24 декабря (the year only when it is not this one, or the two differ)."""
+        a, b = _stamp(start)[0], _stamp(end)[0]
+        if a is None or b is None:
+            return "Период: %s — %s" % (day(start), day(end))
+        year = " %d" % b.year if b.year != _today().year or a.year != b.year else ""
+        last = "%d %s%s" % (b.day, months[b.month - 1], year)
+        if a.date() == b.date():
+            return last
+        if (a.year, a.month) == (b.year, b.month):
+            return "%d–%s" % (a.day, last)
+        return "%d %s%s – %s" % (a.day, months[a.month - 1], " %d" % a.year if a.year != b.year else "", last)
+
+    app.jinja_env.globals["period_label"] = period_label
     app.jinja_env.filters.update(money=money, money_k=money_k, money_delta=money_delta, phone=phone)
     app.jinja_env.filters.update(dt=dt, dt_at=dt_at, dt_utc=dt_utc, short_dt=short_dt, short_dt_utc=short_dt_utc, day=day, hm=hm, day_label=day_label)
     app.jinja_env.globals["audit_dt"] = audit_dt

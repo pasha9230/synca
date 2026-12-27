@@ -93,9 +93,27 @@ _MONEY_TEXTS = {
     "sales_terms_recount": ("profit", lambda d: "Пересчёт продаж с 01.12 (бренды со скидкой — только ЁЖ): продаж %s" % _count(d.get("rows") or [])),
     "sales_terms_recount_undo": ("profit", lambda d: "Отменён пересчёт продаж (запись журнала №%s): продаж %s, пропущено %s" % (
         d.get("audit_id", "?"), _count(d.get("rows") or []), _count(d.get("skipped") or []))),
+    "points_late_counted": ("profit", lambda d: "Деление прибыли: %s" % (d.get("reason") or "?")),
+    "points_late_undone": ("profit", lambda d: "Деление прибыли, корректировка отменена: %s" % (d.get("reason") or "?")),
     "calc_terms_general_ezh": ("bonus", lambda d: "ЕЖ для всех товаров: изменён, действует с %s" % d.get("с", "?")),
     "calc_terms_general_ezh_undo": ("bonus", lambda d: "Отменено: ЕЖ для всех товаров с %s" % d.get("с", "?")),
     "calc_term_added": ("bonus", lambda d: "Условия расчёта: %s, с %s" % (d.get("brand_key", "?"), d.get("valid_from", "?"))),
+    # a markup or an own price «к закупке» with the sale price (public) gives the purchase back: without «Видеть закупку» no % (2026-12-27)
+    "own_price_confirmed": ("purchase", lambda d: "Свои цены, черновик №%s: изменены" % d.get("draft", "?")),
+    "own_price_ended": ("purchase", lambda d: "Своя цена закончилась: позиций %s" % _count(d.get("lines") or [])),
+    "own_price_rollback": ("purchase", lambda d: "Свои цены при откате к версии %s: изменены" % d.get("to_copy_of", "?")),
+    "own_price_draft": ("purchase", lambda d: "Своя цена в черновик №%s (%s)" % (d.get("draft") or "?", d.get("page") or "?")),
+    "client_terms_changed": ("purchase", lambda d: "Условия %s: изменены" % (
+        "роли «Клиент»" if d.get("subject") == "*" else "клиента %s" % _q(d.get("subject")))),
+    "client_pct_changed": ("purchase", lambda d: "Свой %% клиента %s: изменён" % _q(d.get("subject"))),
+    "client_pct_followed": ("purchase", lambda d: "Наш %% изменён — %% клиентов следом (клиентов %s)" % _q(d.get("clients"))),
+    "brand_pct_planned": ("purchase", lambda d: "Наценки брендов запланированы с %s: %s" % (
+        _q(d.get("valid_from")), ", ".join(_q(f[0]) for f in (d.get("fields") or [])[:20] if isinstance(f, (list, tuple)) and f) or "?")),
+    "brand_pct_plan_cancelled": ("purchase", lambda d: "Отменён план наценки: %s с %s" % (_q(d.get("pkey")), _q(d.get("valid_from")))),
+    "channel_markup": ("purchase", lambda d: "Каналы продаж · %s · %s %s: изменена наценка%s" % (
+        "Сайт" if d.get("channel") == "site" else "аккаунт %s" % str(d.get("channel", "")).replace("avito:", ""),
+        d.get("brand", "?"), d.get("season", ""), (" с %s" % d.get("from")) if d.get("planned") else "")),
+    "channel_brand": ("purchase", lambda d: "Каналы продаж · %s · свой бренд %s: изменён" % (d.get("channel", "?"), d.get("brand", "?"))),
 }
 
 
@@ -196,6 +214,12 @@ def _audit_text(entry: dict) -> str:
         return "Отменено: ЕЖ для всех товаров %s %% с %s" % (d.get("pct", "?"), d.get("с", "?"))
     if action == "calc_terms_moved":
         return "Условия поставщика из «Юнит-экономики» перенесены в «Условия расчёта»: строк %s, записано %s" % (d.get("rows", "?"), d.get("written", "?"))
+    if action in ("points_late_counted", "points_late_undone"):         # 2026-12-26: finance_split.count_points_late
+        amount = d.get("amount") if isinstance(d.get("amount"), (int, float)) else 0
+        return "%s: %s — %s%s ₽, корректировка от %s" % (
+            "Деление прибыли" if action == "points_late_counted" else "Деление прибыли, корректировка отменена", d.get("reason") or "?",
+            "−" if amount < 0 else "", ("{:,.2f}".format(abs(amount))).rstrip("0").rstrip(".").replace(",", " "),
+            ".".join(reversed(str(d.get("day") or "?").split("-"))))
     if action == "sales_terms_recount":
         return "Пересчёт продаж с 01.12 (бренды со скидкой — только ЁЖ): продаж %d, прибыль %s → %s ₽" % (
             len(d.get("rows") or []), d.get("было", "?"), d.get("станет", "?"))

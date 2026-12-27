@@ -9,7 +9,7 @@ from .. import b2b_clients as b2b, b2b_export, b2b_groups as groups, users
 from . import export_view
 from .common import author, can_post, current_user, get_conn, now_iso
 from .routes_b2b_clients import section_values
-from .texts import audit_text
+from .common import audit_text
 
 
 def _month() -> str:

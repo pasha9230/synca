@@ -353,8 +353,15 @@ def kpis(conn, f: dict, d: dict, items: Optional[List[dict]]) -> List[dict]:
     accrued = accrued_old = None
     spark_fees: List[Optional[float]] = [None] * len(weeks)
     if items is not None:
+        # the days of a closed period: the accrual saved at its closing, what was accrued since — on the day of its correction (the owner
+        # 2026-12-26). The saved result has no points: in the slice «Точка» the ledger of today stays
+        first = min([d["start"], d["prev_start"]] + [w["start"] for w in weeks])
+        shown_points = fd.finance_split.points_shown(conn, first, d["end"]) if not d["chosen"] else {"saved": {}, "late": {}}
+        saved, late = shown_points["saved"], shown_points["late"]
+
         def total(a, b):
-            return round(sum(e["total"] for e in items if a <= e["day"] <= b), 2)
+            return round(sum(e["total"] for e in items if a <= e["day"] <= b and e["day"] not in saved)
+                         + sum(v for part in (saved, late) for day, v in part.items() if a <= day <= b), 2)
         accrued, accrued_old = total(d["start"], d["end"]), total(d["prev_start"], d["prev_end"])
         spark_fees = [total(w["start"], w["end"]) for w in weeks]
     shown = d.get("compare", "prev") != "none"                 # «Не сравнивать»: no change on any card
@@ -385,16 +392,20 @@ def build(conn, f: dict, d: dict, today: str) -> dict:
     now = d["now"]
     first = min(d["weeks"][0]["start"], d["prev_start"]) if d["weeks"] else d["prev_start"]
     items = point_items(conn, d, first, today)
+    cards, pts = kpis(conn, f, d, items), points(d, items)
+    accrued = next(c["value"] for c in cards if c["key"] == "accrued")
+    if accrued is not None and not d["chosen"]:         # by the points: the ledger of today; the card: a closed period as it was closed
+        pts["closed_diff"] = round(accrued - sum(e["total"] for e in items if d["start"] <= e["day"] <= d["end"]), 2)
     tr = trend(f, d)
     acc = [{"name": a["name"], "revenue": a["revenue"], "pieces": a["pieces"]} for a in d["accounts"]]
     whole = sum(a["revenue"] for a in acc)
     for a in acc:
         a["share"] = fd._pct(a["revenue"], whole) if whole > 0 else None
     return {"start": d["start"], "end": d["end"], "prev_start": d["prev_start"], "prev_end": d["prev_end"],
-            "has_sales": bool(now["pieces"] or now["revenue"]), "kpis": kpis(conn, f, d, items),
+            "has_sales": bool(now["pieces"] or now["revenue"]), "kpis": cards,
             "spark_weeks": [_dm(w["start"]) for w in spark_weeks(d)], "trend": tr, "accounts": acc,
             "sizes": [{"name": s["name"], "pieces": s["pieces"], "revenue": s["revenue"], "profit_per_tyre": s["profit_per_tyre"]}
                       for s in d["sizes"]],
             "brands": brands(f, d), "seasons": seasons(f, d), "heat": heat(tr["days"], d["start"], d["end"]),
-            "waterfall": waterfall(f, d), "points": points(d, items), "cash": cash(conn, d, today), "funnel": funnel(conn, d),
+            "waterfall": waterfall(f, d), "points": pts, "cash": cash(conn, d, today), "funnel": funnel(conn, d),
             "signals": d["signals"], "sliced": bool(d["chosen"])}

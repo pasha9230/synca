@@ -47,6 +47,7 @@ def test_a_withdrawal_of_a_point_leaves_the_cash_wallet_of_the_settings(tmp_path
     pid = conn.execute("SELECT id FROM point WHERE name = 'Точка-1'").fetchone()[0]
     conn.commit()
     order(conn, 1, sale=10000)
+    monkeypatch.setattr(point_cash, "OVER", 300.0)          # a withdrawal before the point is owed: the rule of before 2026-12-27
     point_cash.add(conn, pid, "2026-12-04", 300, "", NOW, "owner", "2026-12-04")
     conn.commit()
     assert {w["key"]: w["end"] for w in fl.dds(conn, *DEC)["wallets"]}["points"] == 9700                  # default: as before
@@ -94,6 +95,7 @@ def test_closing_a_period_keeps_a_withdrawal_in_the_cash_wallet_of_the_settings(
     fd.save_settings(conn, {"auto_from": "2026-12-01", "cash_wallet": fl.COMMON, "tk_wallet": "none", "prepay_wallet": "none",
                             "cash_days": "7", "supplier_auto": "1"}, NOW, "t")
     order(conn, 1, sale=10000)
+    monkeypatch.setattr(point_cash, "OVER", 300.0)          # a withdrawal before the point is owed: the rule of before 2026-12-27
     point_cash.add(conn, pid, "2026-12-04", 300, "", NOW, "owner", "2026-12-04")
     conn.commit()
     _close(conn, "2026-12-20T10:00:00")

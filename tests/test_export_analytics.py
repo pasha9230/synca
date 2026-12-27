@@ -63,9 +63,9 @@ def test_payouts_the_withdrawals_adjustments_and_payments(tmp_path):
     from tires_sync import point_cash
     app, owner, tok, conn, a, b = panel(tmp_path)
     switch(owner, tok, True)
-    post(manager(app, conn, a), "/my-point/income/cash", "tok", day=TODAY, amount="2 000", comment="аванс")
+    post(manager(app, conn, a), "/my-point/income/cash", "tok", day=TODAY, amount="1 200", comment="аванс")
     got = rows_of(owner.get("/points/payouts/export?tab=cash&xc=amount&xc=comment&xc=state").get_data())
-    assert got[0] == ["Сумма, ₽", "Комментарий", "Статус"] and got[1:] == [[2000, "аванс", "Ждёт подтверждения"]]
+    assert got[0] == ["Сумма, ₽", "Комментарий", "Статус"] and got[1:] == [[1200, "аванс", "Ждёт подтверждения"]]
     for tab, first in (("due", "Точка"), ("adjust", "Точка"), ("history", "Когда")):
         assert rows_of(owner.get("/points/payouts/export?tab=%s" % tab).get_data())[0][0] == first, tab
     assert owner.get("/points/payouts/export?tab=nothing").status_code == 200        # an unknown tab is «К выплате», as the page

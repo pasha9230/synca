@@ -28,7 +28,7 @@ from __future__ import annotations
 import io
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from . import finance, users
@@ -742,6 +742,13 @@ def add_adjust(conn, day, account, amount, reason, period_id, now: str, author: 
     return cur.lastrowid
 
 
+def _audit(conn, now: str, author: str, action: str, detail: dict) -> None:
+    """The journal inside the write transaction (store.write_audit commits: the row and its record would part)."""
+    from . import store
+    conn.execute("INSERT INTO audit (at, author, action, detail) VALUES (?, ?, ?, ?)",
+                 (now, store.actor(author), action, json.dumps(detail, ensure_ascii=False)))
+
+
 def delete_adjust(conn, row_id, now: str, author: str) -> None:
     row = conn.execute("SELECT %s FROM finance_split_adjust WHERE id = ? AND deleted_at = ''" % ", ".join(ADJUST_FIELDS), (row_id,)).fetchone()
     if row is None:
@@ -749,14 +756,143 @@ def delete_adjust(conn, row_id, now: str, author: str) -> None:
     old = dict(zip(ADJUST_FIELDS, row))
     finance.check_open(conn, old["day"])
     conn.execute("UPDATE finance_split_adjust SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
+    late = old["account"] == POINTS_LATE
+    if late:
+        _audit(conn, now, author, "points_late_undone", {"amount": round(-old["amount"], 2), "day": old["day"], "period_id": old["period_id"],
+                                                         "reason": old["reason"]})
     _event(conn, now, author, "split", row_id, "adjust_delete", "Корректировка удалена: %s · %s · %s · %s" % (
-        old["day"], old["account"], _money(old["amount"]) if old["amount"] > 0 else "−" + _money(-old["amount"]), old["reason"]))
+        old["day"], "точкам" if late else old["account"], _money(old["amount"]) if old["amount"] > 0 else "−" + _money(-old["amount"]), old["reason"]))
 
 
 def list_adjusts(conn, start: str, end: str) -> List[dict]:
+    """The corrections of a channel; those of the points' accrual are expenses (list_points_late)."""
     return [dict(zip(ADJUST_FIELDS, r)) for r in conn.execute(
-        "SELECT %s FROM finance_split_adjust WHERE deleted_at = '' AND day BETWEEN ? AND ? ORDER BY day, id" % ", ".join(ADJUST_FIELDS),
-        (start, end))]
+        "SELECT %s FROM finance_split_adjust WHERE deleted_at = '' AND account != ? AND day BETWEEN ? AND ? ORDER BY day, id"
+        % ", ".join(ADJUST_FIELDS), (POINTS_LATE, start, end))]
+
+
+# ---- what the points were accrued for a closed period after its closing (the owner 2026-12-26) -------------------------------------------
+# The ledger of the points («Выплаты точкам») may still change on the days of a closed period (a bonus given later, an order issued with an
+# earlier date); the closed count never does, so that money lay in no period. It is shown (points_late) and only by a press of the owner
+# written as ONE correction of today (count_points_late): a row of finance_split_adjust with the account POINTS_LATE and the closed
+# period's id. It is an expense «Точкам» of its day, shared as the points' accrual (period_expenses); its amount is ± to the profit, as any
+# correction: −300 = 300 ₽ more for the points.
+
+POINTS_LATE = "@points"
+
+
+def list_points_late(conn, start: str = "", end: str = "", period_id: Optional[int] = None) -> List[dict]:
+    """The corrections «Доначислено точкам за закрытый период» dated start..end, or of one closed period."""
+    where, args = ("period_id = ?", (period_id,)) if period_id is not None else ("day BETWEEN ? AND ?", (start, end))
+    return [dict(zip(ADJUST_FIELDS, r)) for r in conn.execute(
+        "SELECT %s FROM finance_split_adjust WHERE deleted_at = '' AND account = ? AND %s ORDER BY day, id"
+        % (", ".join(ADJUST_FIELDS), where), (POINTS_LATE,) + args)]
+
+
+def _imports_of(conn, start: str, end: str) -> List[dict]:
+    """The imports that touch the days, a part of one too («Дашборд» takes any days; _batches_in refuses a part)."""
+    return [b for b in imports(conn) if b["start"] <= end and b["end"] >= start]
+
+
+def _late_day(day: str, batches: List[dict]) -> bool:
+    """The points' accrual of the day is the panel's: in the ledger and not in an import (the rule of period_expenses)."""
+    from . import point_payouts
+    return day >= point_payouts.LEDGER_FROM and not any(b["start"] <= day <= b["end"] for b in batches)
+
+
+def points_late(conn, period_id: Optional[int] = None) -> List[dict]:
+    """The closed periods (one by `period_id`) whose points' accrual differs now from the saved one: {"id", "start", "end", "amount" (now by
+    the ledger − saved at the closing − the corrections written for it; below 0: an accrual was taken off), "manual": the corrections of
+    the channels typed by hand for that period}. No difference, or a period closed before the accrual was counted — not listed. Reading
+    only."""
+    from . import point_payouts
+    found = []
+    for p in periods(conn):
+        saved = closed_points(conn, p["id"]) if period_id is None or p["id"] == int(period_id) else None
+        if saved is not None:
+            found.append((p, saved))
+    if not found:
+        return []
+    first, last = min(p["start"] for p, _ in found), max(p["end"] for p, _ in found)
+    ledger = points_accrued(point_payouts.ledger_report(conn, first, last, "9999-12-31"))       # the very count of period_expenses
+    out = []
+    for p, saved in found:
+        batches = _imports_of(conn, p["start"], p["end"])
+        live = sum(v for day, v in ledger.items() if p["start"] <= day <= p["end"] and _late_day(day, batches))
+        counted = -sum(a["amount"] for a in list_points_late(conn, period_id=p["id"]))
+        amount = round(live - sum(saved.values()) - counted, 2)
+        if abs(amount) >= CENT:
+            manual = [dict(zip(ADJUST_FIELDS, r)) for r in conn.execute(
+                "SELECT %s FROM finance_split_adjust WHERE deleted_at = '' AND account != ? AND period_id = ? ORDER BY day, id"
+                % ", ".join(ADJUST_FIELDS), (POINTS_LATE, p["id"]))]
+            out.append({"id": p["id"], "start": p["start"], "end": p["end"], "amount": amount, "manual": manual})
+    return out
+
+
+def count_points_late(conn, period_id: int, expect, now: str, author: str) -> dict:
+    """«Учесть в следующем периоде»: the difference of points_late as one correction dated today. Counted anew under the write lock, so a
+    second press, a second tab or a page of before never writes it twice: nothing left — refused; another sum than the page showed
+    (`expect`) — refused, to be seen first. Today in a closed period — refused. Commits."""
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        period = get_period(conn, period_id)
+        if period is None:
+            raise SplitError("Такого закрытого периода нет.")
+        late = points_late(conn, period_id)
+        if not late:
+            raise SplitError("Уже учтено: разницы по начислениям точкам за этот период нет, вторая корректировка не создана.")
+        amount = late[0]["amount"]
+        try:
+            same = abs(float(str(expect)) - amount) < CENT
+        except ValueError:
+            same = False
+        if not same:
+            raise SplitError("Сумма изменилась, пока страница была открыта: сейчас %s. Ничего не записано — проверьте сумму и нажмите ещё раз."
+                             % _signed(amount))
+        day = check_day(now[:10])
+        shut = finance.closed_period(conn, day)
+        if shut:
+            raise SplitError("Сегодня (%s) входит в закрытый период %s–%s: корректировку поставить некуда. Нажмите, когда начнётся открытый день."
+                             % (_ru_day(day), _ru_day(shut["start"]), _ru_day(shut["end"])))
+        span = "%s–%s" % (_ru_day(period["start"]), _ru_day(period["end"]))
+        reason = ("Доначислено точкам за закрытый период %s" if amount > 0 else "Снято начисление точкам за закрытый период %s") % span
+        cur = conn.execute("INSERT INTO finance_split_adjust (day, account, amount, reason, period_id, author, created_at) VALUES (?,?,?,?,?,?,?)",
+                           (day, POINTS_LATE, -amount, reason, period["id"], author, now))
+        _event(conn, now, author, "split", cur.lastrowid, "adjust", "Корректировка %s · точкам · %s" % (day, _signed(amount)) + " · " + reason)
+        _audit(conn, now, author, "points_late_counted", {"amount": amount, "day": day, "period_id": period["id"], "reason": reason})
+    except Exception:
+        conn.rollback()
+        raise
+    conn.commit()
+    return {"id": cur.lastrowid, "amount": amount, "day": day}
+
+
+def _signed(amount: float) -> str:
+    return ("−" if amount < 0 else "") + _money(abs(amount))
+
+
+def points_shown(conn, start: str, end: str) -> dict:
+    """What «Дашборд» shows as accrued to the points instead of the ledger of today: {"saved": {day of a period closed with the accrual:
+    the sum saved at its closing}, "late": {day: the corrections «Доначислено точкам» of the day}} — as compute counts these days."""
+    saved: Dict[str, float] = {}
+    batches = _imports_of(conn, start, end)
+    for p in periods(conn):
+        if p["start"] > end or p["end"] < start:
+            continue
+        kept = closed_points(conn, p["id"])
+        if kept is None:
+            continue
+        day, last = date.fromisoformat(max(p["start"], start)), min(p["end"], end)
+        while day.isoformat() <= last:
+            if _late_day(day.isoformat(), batches):
+                saved[day.isoformat()] = kept.get(day.isoformat(), 0.0)
+            day += timedelta(days=1)
+    late: Dict[str, float] = {}
+    for a in list_points_late(conn, start, end):
+        late[a["day"]] = round(late.get(a["day"], 0.0) - a["amount"], 2)
+    return {"saved": saved, "late": late}
 
 
 # ---- the imports (periods checked by the owner) ----------------------------------------------------------------------------------------
@@ -1003,6 +1139,10 @@ def period_expenses(conn, start: str, end: str, inside, report: Optional[dict] =
                 if start <= day <= end and abs(amount) >= CENT and auto(day):
                     total += amount
                     rows.append(auto_row(day, amount))
+    # «Доначислено точкам за закрытый период» (count_points_late): an expense of its own day, not «auto» — neither the accrual of the day
+    # (`auto_total`) nor what closed_points reads of a saved result: the next closed period is compared with its own accrual only
+    for a in list_points_late(conn, start, end):
+        rows.append(dict(auto_row(a["day"], round(-a["amount"], 2)), comment=a["reason"], author=a["author"], auto=False))
     # «Бонусы B2B-клиентам» (the owner 2026-12-25, «Да, ОК»): a bonus of «Программы (KPI)» given to a client's bonus balance is our expense
     # on the day it was given — one row a day; an award undone — no row. Never income in ДДС (b2b_kpi keeps its own ledger); its write-off
     # into an order adds nothing (counted once). The days of an import and of a closed period keep it too: the file of an import does not

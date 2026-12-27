@@ -154,6 +154,54 @@
     });
   }
 })();
+// 4) «Доска» wider than the window (the owner's mockup 2026-12-26): it scrolls sideways by itself, so the heads of the stages are kept at the top of
+//    the window here (position:sticky does not work in a box that scrolls), and its scroll bar stays at the bottom of the window, not under the last card.
+(function () {
+  var board = document.querySelector(".o2-board");
+  if (!board || !window.matchMedia) return;
+  var wide = window.matchMedia("(min-width: 761px)"), bar = document.createElement("div"), inner = document.createElement("div");
+  bar.className = "o2-board-bar"; bar.setAttribute("aria-hidden", "true"); bar.tabIndex = -1;
+  bar.appendChild(inner);
+  board.parentNode.insertBefore(bar, board.nextSibling);
+  var top = document.querySelector(".topbar");                                 // a tablet: it stays at the top of the window, the heads stand under it
+  var heads = function () {
+    var under = top && getComputedStyle(top).position === "sticky" ? Math.max(0, top.getBoundingClientRect().bottom) : 0;
+    var box = board.getBoundingClientRect(), y = wide.matches ? Math.min(Math.max(0, under - box.top - 1), Math.max(0, box.height - 120)) : 0;
+    board.style.setProperty("--o2-head-y", y + "px"); board.classList.toggle("is-stuck", y > 0);
+  };
+  // The board moves the bar and the bar moves the board. The scroll event of a written place comes a frame later: answered, it would pull the
+  // other one back and brake a gesture, a smooth scroll and the scroll of a dragged card. So the place written is remembered and not answered.
+  var wrote = {board: null, bar: null};
+  var follow = function (from, to, name, other) {
+    if (wrote[name] !== null && Math.abs(from.scrollLeft - wrote[name]) < 1) return;
+    wrote[name] = null;
+    to.scrollLeft = from.scrollLeft;
+    wrote[other] = to.scrollLeft;
+  };
+  var fit = function () {
+    var on = wide.matches && board.scrollWidth > board.clientWidth + 1;
+    inner.style.width = board.scrollWidth + "px";
+    bar.classList.toggle("is-on", on); board.classList.toggle("has-bar", on);
+    if (on) { bar.scrollLeft = board.scrollLeft; wrote.bar = bar.scrollLeft; }
+    heads();
+  };
+  board.addEventListener("scroll", function () { if (bar.classList.contains("is-on")) follow(board, bar, "board", "bar"); });
+  bar.addEventListener("scroll", function () { if (bar.classList.contains("is-on")) follow(bar, board, "bar", "board"); });
+  document.addEventListener("scroll", heads, {capture: true, passive: true});
+  window.addEventListener("resize", fit);
+  window.addEventListener("load", fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(board);           // the menu folds, the filters open
+  board.addEventListener("click", function (e) {                               // a stage unfolded at the edge comes into sight: the board moves, not the page
+    var head = e.target.closest && e.target.closest("[data-fold-toggle]");
+    if (!head || !wide.matches) return;
+    requestAnimationFrame(function () {
+      fit();
+      var a = head.closest(".col").getBoundingClientRect(), b = board.getBoundingClientRect();
+      if (a.right > b.right) board.scrollLeft += a.right - b.right; else if (a.left < b.left) board.scrollLeft -= b.left - a.left;
+    });
+  });
+  fit();
+})();
 // «Заказы»: «Фильтры» opens and hides the rest of the filters (the owner 08.11; the prototype of the audit).
 (function () {
   document.addEventListener("click", function (ev) {

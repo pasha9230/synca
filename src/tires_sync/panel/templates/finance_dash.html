@@ -14,6 +14,7 @@
 <p class="muted small">{{ d.start|day }} — {{ d.end|day }}; {% if d.compare == "none" %}без сравнения{% else %}сравнение с {{ d.prev_start|day }} — {{ d.prev_end|day }}{% endif %}</p></div>
 <div class="dash-head-tools"><nav class="dash-tabs" aria-label="Дашборд"><a href="/dashboard" aria-current="page">Дашборд</a><a href="/dashboard/plan">План</a></nav><button class="dash-theme" type="button" data-dash-theme aria-pressed="false">Тёмная тема</button></div></header>
 
+{% from "_period_btn.html" import period_btn %}{{ period_btn(d.start, d.end, d.chosen, True) }}
 <form method="get" class="dash-filters" data-dash-filters>
 <label class="field"><span class="label">Период</span><select class="select" name="p">{% for key, label in periods.items() %}<option value="{{ key }}"{% if key == d.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
 <label class="field"><span class="label">Сравнить с</span><select class="select" name="cmp" data-dash-compare>{% for key, label in compares.items() %}<option value="{{ key }}"{% if key == d.compare %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
@@ -109,6 +110,7 @@
 <td><div class="dash-cbar"><em>{% if p.refuse_pct is not none %}{{ p.refuse_pct|pct(1) }} %{% else %}<span class="muted">— нет продаж</span>{% endif %}</em>{% if p.refuse_pct is not none %}<span class="b r" style="width:{{ [60.0 * p.refuse_pct / 25, 60]|min|round(1) }}px"></span>{% if pt.avg_refuse_pct is not none and p.refuse_pct > pt.avg_refuse_pct + d.settings.refuse_pp %}<span class="dash-tag">выше среднего</span>{% endif %}{% endif %}</div></td>
 <td>{% if p.accrued is none %}<span class="muted">в срезе не считается</span>{% else %}<div class="dash-cbar"><em>{{ p.accrued|money }}</em><span class="b g" style="width:{{ (60.0 * p.accrued / mxa)|round(1) if mxa > 0 and p.accrued > 0 else 0 }}px"></span></div>{% endif %}</td></tr>{% endfor %}
 <tr class="muted"><td>Среднее по точкам</td><td></td><td>{% if pt.avg_refuse_pct is not none %}{{ pt.avg_refuse_pct|pct(1) }} %{% else %}—{% endif %}</td><td></td></tr></tbody></table></div>
+{% if pt.closed_diff and pt.closed_diff|abs >= 0.01 %}<p class="small muted" data-points-closed-diff>По точкам — начисления раздела «Выплаты точкам» на сегодня. Карточка «Начислено точкам» отличается на {{ pt.closed_diff|money }}: дни закрытых периодов в ней — как при закрытии, доначисленное позже — в день корректировки.</p>{% endif %}
 {% if not pt.fees %}<p class="small muted">Выдано и начислено — из раздела «Выплаты точкам»: делятся только по точке, в срезе по аккаунту, бренду и т.п. не считаются.</p>{% endif %}
 {% else %}{{ empty("Нет данных по точкам за период") }}{% endif %}</section>
 

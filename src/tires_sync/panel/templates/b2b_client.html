@@ -31,7 +31,7 @@
 <section class="card" style="margin-top:var(--s-4)" id="prices"><div class="card-head"><h3>Цены клиента</h3></div><div class="card-body stack" data-client-prices>
 <p style="margin:0"><b>Общие условия B2B.</b> {% if pr.sells and pr.program_on and pr.level %}Уровень этого месяца — «{{ pr.level.name }}»: скидка {{ '%g'|format(pr.level.pct) }} % от цены Авито. <a href="/b2b/c/{{ login }}/program">Уровень и прогресс</a>{% elif pr.sells %}Уровни B2B выключены в «<a href="/b2b/programs">Программах</a>»: цены — по своим условиям клиента.{% else %}«Покупает у нас» выключено: уровни B2B к клиенту не применяются, цены — по его своим условиям.{% endif %}</p>
 <p class="small muted" style="margin:0">Уровни: {% for t in pr.tiers %}{{ t.name }} — {{ '%g'|format(t.pct) }} %{% if not loop.last %}; {% endif %}{% endfor %}.</p>
-<p style="margin:0"><b>Свои условия клиента.</b> {% if pr.own_brands %}Свой % у брендов: {{ pr.own_brands|join(", ") }}{% if pr.own_more %} и ещё {{ pr.own_more }}{% endif %}.{% else %}Своих условий нет — % брендов как у нас.{% endif %} <a href="/b2b/c/{{ login }}/terms">Задать свои условия</a> · <a href="/b2b/c/{{ login }}/preview">Каталог глазами клиента</a></p>
+<p style="margin:0">{% if shows("purchase") %}<b>Свои условия клиента.</b> {% if pr.own_brands %}Свой % у брендов: {{ pr.own_brands|join(", ") }}{% if pr.own_more %} и ещё {{ pr.own_more }}{% endif %}.{% else %}Своих условий нет — % брендов как у нас.{% endif %} <a href="/b2b/c/{{ login }}/terms">Задать свои условия</a> · {% endif %}<a href="/b2b/c/{{ login }}/preview">Каталог глазами клиента</a></p>
 <p class="small muted" style="margin:0">Рекомендованная цена в каталоге клиента = его цена + {{ '%g'|format(pr.rec_pct) }} % («B2B → Настройки»).</p>
 </div></section>
 

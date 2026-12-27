@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import logging
+import sqlite3
+
 from flask import redirect, render_template, request, session
 from werkzeug.security import check_password_hash
 
 from .. import login_policy, store, users, users_admin
 from .common import drop_session, drop_stale_session, epoch_login, get_conn, login_blocked, login_failed, login_passed, now_iso, \
     remember_device, session_valid, shared_mark
+
+BUSY = "Сейчас войти не получилось: панель занята. Повторите через несколько секунд."
 
 
 def register(app) -> None:
@@ -25,15 +30,22 @@ def register(app) -> None:
             else:
                 who = users.verify(conn, typed, password)
             if who:
-                login_passed(conn)
-                store.write_audit(conn, now_iso(), who, "login", {"ip": ip})
+                try:                                         # all of the base first: a sign-in is given whole, with its mark, or not at all
+                    login_passed(conn)
+                    store.write_audit(conn, now_iso(), who, "login", {"ip": ip})
+                    epoch = store.get_session_epoch(conn, epoch_login(conn, who))
+                    sid = users_admin.signed_in(conn, who, ip, request.headers.get("User-Agent", ""), now_iso())   # «Входы и сессии»
+                except sqlite3.Error:                        # a busy base: no session without a mark (nobody could end that one)
+                    logging.getLogger(__name__).exception("a sign-in could not be written")     # the cause stays in the log
+                    conn.rollback()
+                    return render_template("login.html", error=BUSY), 503
                 drop_session()
                 session.permanent = True
                 session["user"] = who
-                session["epoch"] = store.get_session_epoch(conn, epoch_login(conn, who))
+                session["epoch"] = epoch
                 if who == app.config["AUTHOR"]:
                     session["pw"] = shared_mark()
-                session["sid"] = users_admin.signed_in(conn, who, ip, request.headers.get("User-Agent", ""), now_iso())   # «Входы и сессии»
+                session["sid"] = sid
                 # the failures of the address stay: they end with the window, not with one's own login
                 return remember_device(redirect("/"), who)
             closed = login_failed(conn, typed or app.config["AUTHOR"])

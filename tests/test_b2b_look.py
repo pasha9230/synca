@@ -137,8 +137,51 @@ def test_every_style_is_readable_and_the_touch_targets_stay_large():
     for key, _name, _hint in b2b_look.LOOKS[1:]:
         block = text[text.index('body.shop[data-look="%s"],' % key):]
         block = block[:block.index("}")]
-        tok = dict(re.findall(r"--(cl-[a-z0-9-]+):(#[0-9A-Fa-f]{6})", block))
-        assert ratio("#FFFFFF", tok["cl-primary"]) >= 4.5, key                                     # white text on a button
+        tok = dict(re.findall(r"--([a-z]+-[a-z0-9-]+):(#[0-9A-Fa-f]{6})\b", block))
+        assert ratio(tok.get("gray-0", "#FFFFFF"), tok["cl-primary"]) >= 4.5, key                # the text of a main button
+        assert ratio(tok["look-buy-text"], tok["look-buy"]) >= 4.5, key                          # «В корзину»
+        assert ratio(tok["look-active-text"], tok["look-active"]) >= 4.5, key                    # the current section of the menu
         for t in ("cl-text", "cl-text-2", "cl-text-3", "cl-primary"):
-            assert ratio(tok[t], tok["cl-layout"]) >= 4.5 and ratio(tok[t], "#FFFFFF") >= 4.5, (key, t)
+            for ground in ("cl-layout", "look-surface", "look-page"):
+                assert ratio(tok[t], tok[ground]) >= 4.5, (key, t, ground)
+    dark = text[text.index('body.shop[data-look="graphite"],'):]
+    dark = dict(re.findall(r"--([a-z]+-[a-z0-9-]+):(#[0-9A-Fa-f]{6})\b", dark[:dark.index("}")]))
+    assert lum(dark["look-surface"]) < 0.05 and lum(dark["cl-text"]) > 0.7                            # «Графит» is really dark
     assert ".look-arrow{min-width:44px;min-height:44px" in text and ".look-pick{" in text and "min-height:44px" in text
+
+
+def test_market_opens_the_catalog_as_tiles_and_the_list_chosen_by_the_client_wins(tmp_path):
+    _app, buyer, _conn, _tg, _pid = shop(tmp_path)
+    assert 'class="shop-tiles' not in page(buyer, "/shop")                                          # «Классик»: the list, as before
+    say(buyer, look="market")
+    html = page(buyer, "/shop")
+    assert 'class="shop-tiles' in html and "v=table" in html                                       # the window first; «Список» asks for it
+    assert 'class="shop-tiles' not in page(buyer, "/shop?v=table")
+    say(buyer, look="air")
+    assert 'class="shop-tiles' not in page(buyer, "/shop") and "v=table" not in page(buyer, "/shop")
+
+
+def test_every_fixed_light_background_of_the_cabinet_has_its_colour_in_the_styles():
+    """«Графит» is dark: a light background written straight into shop.css (#fff and the like) would carry the light text of the
+    dark theme — each such rule gets its surface in shop-looks.css (the review of 2026-12-27)."""
+    static = b2b_look.__file__.rsplit("b2b_look.py", 1)[0] + "panel/static/"
+    css = "".join(open(static + name, encoding="utf-8").read() for name in ("shop.css", "shop_calc.css"))
+    looks = open(static + "shop-looks.css", encoding="utf-8").read()
+
+    def light(value):
+        value = value.lower()
+        if value in ("#fff", "#ffffff", "white"):
+            return True
+        six = re.fullmatch(r"#([0-9a-f]{6})", value)
+        return bool(six) and sum(int(six.group(1)[i:i + 2], 16) for i in (0, 2, 4)) / 3 > 225
+
+    missed = []
+    for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.S)):
+        found = re.search(r"background(?:-color)?:\s*(#[0-9A-Fa-f]{3,6}|white)\b", body)
+        if not found or not light(found.group(1)):
+            continue
+        for one in selector.split(","):
+            names = [n for n in re.findall(r"\.([a-z0-9-]+)", one) if n not in ("shop", "ui-new", "is-active", "is-on", "is-in")]
+            if names and names[-1] not in looks:
+                missed.append(one.strip())
+    assert not missed, missed
