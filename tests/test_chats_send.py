@@ -35,6 +35,11 @@ def _textarea(page):
     return re.search(r"<textarea[^>]*>(.*?)</textarea>", page, re.S).group(1)
 
 
+def _kept(page):
+    """The text of a refused message is in the browser (app.js 13f, chat_drafts): the form carries the mark that brings it back."""
+    return re.search(r'<form[^>]*data-photo-form[^>]*>', page).group(0).count('data-unsent="1"') == 1
+
+
 def test_the_chat_has_one_form_with_the_text_the_clip_and_one_send_button(tmp_path):
     app, client, tok, conn, tanya = _sendable_page(tmp_path)
     page = client.get("/chats/%d" % tanya["id"]).get_data(as_text=True)
@@ -74,7 +79,7 @@ def test_a_refused_photo_keeps_the_text_unsent_in_the_field_and_says_what_did_no
     assert _avito(app) == ["upload"]                                                                         # the upload was refused: no message at all
     page = client.get("/chats/%d" % tanya["id"]).get_data(as_text=True)
     assert "Фото не отправлено" in page and "Текст не отправлен" in page
-    assert "Текст после фото" in _textarea(page)
+    assert _kept(page)
 
 
 def test_an_unsure_photo_keeps_the_text_unsent_and_warns_not_to_send_the_photo_again(tmp_path):
@@ -84,7 +89,7 @@ def test_an_unsure_photo_keeps_the_text_unsent_and_warns_not_to_send_the_photo_a
     page = client.get("/chats/%d" % tanya["id"]).get_data(as_text=True)
     assert "Неизвестно, ушло ли фото" in page and "Текст не отправлен" in page
     assert "Фото не отправлено" not in page                                                                 # it may have gone: never say it did not
-    assert "Текст после фото" in _textarea(page)                                                           # the text itself surely did not go
+    assert _kept(page)                                                           # the text itself surely did not go
 
 
 def test_an_empty_file_with_a_text_sends_nothing_and_says_so(tmp_path):
@@ -92,16 +97,16 @@ def test_an_empty_file_with_a_text_sends_nothing_and_says_so(tmp_path):
     _press(client, tanya, tok, text="Текст после фото", photo=b"")
     assert _avito(app) == []                                                                                # the text does not go without the chosen photo
     page = client.get("/chats/%d" % tanya["id"]).get_data(as_text=True)
-    assert "Файл фото пустой" in page and "Текст после фото" in _textarea(page)
+    assert "Файл фото пустой" in page and _kept(page)
 
 
 def test_a_photo_alone_clears_an_old_draft(tmp_path):
     app, client, tok, conn, tanya = _sendable_page(tmp_path, (403, {"error": {"message": "forbidden"}}),
                                                    (200, {"access_token": "t", "expires_in": 3600}), UPLOAD, IMAGE_SENT)   # each press has its own client
     _press(client, tanya, tok, text="Старый черновик")                                                     # refused: kept as the draft
-    assert "Старый черновик" in _textarea(client.get("/chats/%d" % tanya["id"]).get_data(as_text=True))
+    assert _kept(client.get("/chats/%d" % tanya["id"]).get_data(as_text=True))
     _press(client, tanya, tok, text="", photo=_photo((800, 600)))                                           # the field was cleared, a photo alone went
-    assert "Старый черновик" not in _textarea(client.get("/chats/%d" % tanya["id"]).get_data(as_text=True))
+    assert not _kept(client.get("/chats/%d" % tanya["id"]).get_data(as_text=True))
 
 
 def test_a_file_that_is_not_a_photo_sends_nothing(tmp_path):
@@ -109,7 +114,7 @@ def test_a_file_that_is_not_a_photo_sends_nothing(tmp_path):
     _press(client, tanya, tok, text="Текст после фото", photo=b"%PDF-1.4 not a picture")
     assert _avito(app) == []
     page = client.get("/chats/%d" % tanya["id"]).get_data(as_text=True)
-    assert "не открывается как фотография" in page and "Текст после фото" in _textarea(page)
+    assert "не открывается как фотография" in page and _kept(page)
 
 
 def test_a_sent_photo_and_a_refused_text_say_so_and_keep_the_text(tmp_path):
@@ -117,7 +122,7 @@ def test_a_sent_photo_and_a_refused_text_say_so_and_keep_the_text(tmp_path):
     _press(client, tanya, tok, text="Текст после фото", photo=_photo((800, 600)))
     assert _avito(app) == ["upload", "image", "text"]
     page = client.get("/chats/%d" % tanya["id"]).get_data(as_text=True)
-    assert "Фото отправлено клиенту, а текст не ушёл" in page and "Текст после фото" in _textarea(page)
+    assert "Фото отправлено клиенту, а текст не ушёл" in page and _kept(page)
 
 
 def test_a_sent_photo_and_an_unsure_text_do_not_bring_the_text_back(tmp_path):
@@ -125,7 +130,7 @@ def test_a_sent_photo_and_an_unsure_text_do_not_bring_the_text_back(tmp_path):
     _press(client, tanya, tok, text="Текст после фото", photo=_photo((800, 600)))
     page = client.get("/chats/%d" % tanya["id"]).get_data(as_text=True)
     assert "Фото отправлено клиенту" in page and "Неизвестно, ушло ли сообщение" in page
-    assert "Текст после фото" not in _textarea(page)
+    assert not _kept(page)
 
 
 def test_an_empty_press_sends_nothing_and_says_so(tmp_path):

@@ -887,8 +887,9 @@ _MORE_TEXTS = {
     # the site of the shop (site_api, 2026-12-07)
     "site_key": lambda d: "Выпущен новый ключ API сайта (прежний больше не действует)",
     "site_key_revoke": lambda d: "Ключ API сайта отозван",
-    "site_settings": lambda d: "Настройки сайта: минимальный остаток %s шт., приём заявок %s%s%s" % (
-        d.get("min_stock", "—"), "вкл." if d.get("callbacks") else "выкл.", (", ответственный " + str(d.get("to"))) if d.get("to") else "",
+    "site_settings": lambda d: "Настройки сайта: минимальный остаток %s шт., приём заявок %s%s%s%s" % (
+        d.get("min_stock", "—"), "вкл." if d.get("callbacks") else "выкл.",
+        "" if "limit_hour" not in d else ", заявок с сайта не больше %s за час и %s за сутки" % (d["limit_hour"], d.get("limit_day", "—")), (", ответственный " + str(d.get("to"))) if d.get("to") else "",
         "" if "hook" not in d else ", вебхук " + ("задан" if d.get("hook") else "не задан")),
     "site_filters": lambda d: "Что выгружать на сайт: %s%s" % (
         "; ".join(d.get("changes") or []) or "без изменений",

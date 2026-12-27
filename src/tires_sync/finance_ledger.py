@@ -975,7 +975,7 @@ def dds_xlsx(result: dict, purchase: bool = True, profit: bool = True) -> bytes:
     ws.column_dimensions["A"].width = 40
     rep = result["report"]
     wr = book.create_sheet("Отчёт по статьям")
-    wr.append(["Статья"] + [c["name"] for c in rep["cols"]] + ["Итого"])
+    wr.append(["Статья"] + [_cell(c["name"]) for c in rep["cols"]] + ["Итого"])
     _bold(wr, 1)
     first, last = rep["cols"][0]["key"], rep["cols"][-1]["key"]
     wr.append(["Деньги на начало"] + [rep["start"][c["key"]] for c in rep["cols"]] + [rep["start"][first]])
