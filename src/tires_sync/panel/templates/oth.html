@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon %}
-{% block title %}На ОТХ · Tires Sync{% endblock %}
+{% block title %}Заказы на ОТХ · Tires Sync{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>На ОТХ<span class="help-q" tabindex="0" data-tip="Шины на нашем складе не под клиентов: клиент отказался, заказ на этапе «На ОТХ». Клиент от такого заказа отвязан. Пока заказ на этом этапе, объявление шины держится на Авито с пометкой «Шины в наличии на …»; «Свой остаток», внесённый в карточке позиции, считается так же. Заказы «На возврат» показаны с меткой: шины ещё на точке, но не в продаже. «Вернуть поставщику» здесь только отметка у нас: в WebMIM ничего не отправляется, этап заказа не меняется.">?</span></h1></div></header>
+<header class="page-head"><div><h1>Заказы на ОТХ<span class="help-q" tabindex="0" data-tip="Шины на нашем складе не под клиентов: клиент отказался, заказ на этапе «На ОТХ». Клиент от такого заказа отвязан. Пока заказ на этом этапе, объявление шины держится на Авито с пометкой «Шины в наличии на …»; «Свой остаток», внесённый в карточке позиции, считается так же. Заказы «На возврат» показаны с меткой: шины ещё на точке, но не в продаже. «Вернуть поставщику» здесь только отметка у нас: в WebMIM ничего не отправляется, этап заказа не меняется.">?</span></h1></div></header>
 {% if places %}<form method="get" action="/oth" class="filters"><label class="field"><span class="label">Точка</span><select class="select" name="point"><option value="">Все</option>{% for p in places %}<option value="{{ p[0] }}"{% if p[0] == point %} selected{% endif %}>{{ p[1] or "№%d"|format(p[0]) }}</option>{% endfor %}</select></label> {% if tab != "point" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}<button class="btn btn--secondary btn--sm">Показать</button></form>{% endif %}
 {# two tabs (the owner 2026-11-08): «На складе» (with «Свой остаток») and «Возвращено поставщику» #}
 {% set keep_point = ("&point=%d"|format(point)) if point else "" %}
