@@ -691,6 +691,7 @@ def delete_advance(conn, row_id, now: str, author: str) -> None:
     old = _advance(conn, row_id)
     finance.check_open(conn, old["day"])
     conn.execute("UPDATE finance_advance SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
+    finance.check_open(conn, old["day"])                    # again, the write lock is ours now: closed while this write waited — refused
     _event(conn, now, author, "advance", row_id, "delete", "Выдано на расходы — удалено: " + _advance_text(conn, old))
 
 
@@ -716,6 +717,7 @@ def check_signed(value) -> float:
     return round(amount, 2)
 
 
+@finance.locked
 def add_adjust(conn, day, account, amount, reason, period_id, now: str, author: str) -> int:
     day = check_day(day)
     labels = {a["label"] for a in settings(conn)["channels"]}
@@ -749,6 +751,7 @@ def _audit(conn, now: str, author: str, action: str, detail: dict) -> None:
                  (now, store.actor(author), action, json.dumps(detail, ensure_ascii=False)))
 
 
+@finance.locked
 def delete_adjust(conn, row_id, now: str, author: str) -> None:
     row = conn.execute("SELECT %s FROM finance_split_adjust WHERE id = ? AND deleted_at = ''" % ", ".join(ADJUST_FIELDS), (row_id,)).fetchone()
     if row is None:
@@ -893,6 +896,48 @@ def points_shown(conn, start: str, end: str) -> dict:
     for a in list_points_late(conn, start, end):
         late[a["day"]] = round(late.get(a["day"], 0.0) - a["amount"], 2)
     return {"saved": saved, "late": late}
+
+
+def points_shift(conn, start: str, end: str) -> Dict[str, float]:
+    """{day: how much «Начислено точкам» differs from the ledger of today}: a day of a closed period — the sum saved at its closing less
+    the ledger now, a day of a correction «Доначислено точкам» — its sum. Empty: the ledger is shown as it is (nothing more is counted)."""
+    shown = points_shown(conn, start, end)
+    out: Dict[str, float] = {}
+    if shown["saved"]:
+        from . import point_payouts
+        ledger = points_accrued(point_payouts.ledger_report(conn, start, end, "9999-12-31"))
+        out = {day: round(v - ledger.get(day, 0.0), 2) for day, v in shown["saved"].items()}
+    for day, v in shown["late"].items():
+        out[day] = round(out.get(day, 0.0) + v, 2)
+    return {day: v for day, v in out.items() if abs(v) >= CENT}
+
+
+def points_as_closed(conn, start: str, end: str) -> Optional[float]:
+    """«Начислено точкам» of days that all lie in closed periods: what these were closed with, and the corrections of the days. None: a day
+    is open, or its period was closed before the accrual was counted."""
+    shown = points_shown(conn, start, end)
+    if len(shown["saved"]) != (date.fromisoformat(end) - date.fromisoformat(start)).days + 1:
+        return None
+    return round(sum(shown["saved"].values()) + sum(shown["late"].values()), 2)
+
+
+def points_apart(conn, start: str, end: str, shift: Optional[Dict[str, float]] = None) -> Optional[dict]:
+    """The line «доначислено после закрытия» under a table by the points (the saved count knows no points, so the table keeps the ledger of
+    today): {"since": accrued since the closing for the closed days of start..end, "late": the corrections of these days, "periods":
+    [{"start", "end", "counted": [{"day", "amount"}], "left": not counted yet}]}. None: nothing
+    was accrued since a closing and no correction lies on these days."""
+    shift = points_shift(conn, start, end) if shift is None else {d: v for d, v in shift.items() if start <= d <= end}
+    if not shift:
+        return None
+    late = sum(-a["amount"] for a in list_points_late(conn, start, end))
+    left = {p["id"]: p["amount"] for p in points_late(conn)}
+    found = []
+    for p in sorted(periods(conn), key=lambda p: p["start"]):
+        if p["start"] <= end and p["end"] >= start:
+            counted = [{"day": a["day"], "amount": -a["amount"]} for a in list_points_late(conn, period_id=p["id"])]
+            if counted or p["id"] in left:
+                found.append({"start": p["start"], "end": p["end"], "counted": counted, "left": left.get(p["id"], 0.0)})
+    return {"since": round(late - sum(shift.values()), 2), "late": round(late, 2), "periods": found}
 
 
 # ---- the imports (periods checked by the owner) ----------------------------------------------------------------------------------------
@@ -1499,12 +1544,16 @@ def get_period(conn, period_id: int) -> Optional[dict]:
     return {"id": row[0], "start": row[1], "end": row[2], "result": json.loads(row[3]), "closed_at": row[4], "closed_by": row[5]}
 
 
-def close_period(conn, start, end, now: str, author: str) -> int:
+@finance.locked
+def close_period(conn, start, end, now: str, author: str, counted: Optional[dict] = None) -> int:
+    """Counts the open days start..end and saves the count, both under one write lock: a correction of these days written or undone
+    meanwhile (and an import undone) waits — it is in the count or it is refused, never saved in the count and gone after. `counted`:
+    compute of these very days made by the caller under the same lock already (not counted twice). The caller commits."""
     start, end = check_period(start, end)
     for p in periods(conn):
         if p["start"] <= end and p["end"] >= start:
             raise SplitError("Период пересекается с закрытым %s–%s." % (_ru_day(p["start"]), _ru_day(p["end"])))
-    result = compute(conn, start, end)
+    result = dict(counted) if counted else compute(conn, start, end)
     if result["problems"]:
         raise SplitError("Нельзя закрыть: " + " ".join(result["problems"]))
     if not result["members"]:
@@ -2086,6 +2135,7 @@ def import_report(conn, rows: List[dict], parsed: dict, mapping: dict, start: st
     return {"accounts": accounts, "points": points, "kept_expenses": kept, "hand": hand, "notes": []}
 
 
+@finance.locked
 def cancel_import(conn, batch_id: int, now: str, author: str) -> None:
     """Soft: the import, its expenses and «Выдано на расходы» get deleted_at; its rows stay (read by an active import only)."""
     b = get_import(conn, batch_id)

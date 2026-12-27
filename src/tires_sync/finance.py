@@ -13,7 +13,10 @@ The other way round, a ticked «Предоплата» never makes a receipt: on
 from __future__ import annotations
 
 import re
+import sqlite3
+from contextlib import contextmanager
 from datetime import date, timedelta
+from functools import wraps
 from typing import List, Optional
 
 from . import orders
@@ -104,6 +107,41 @@ def _expense(conn, row_id) -> dict:
 
 def get_expense(conn, row_id) -> dict:
     return _expense(conn, row_id)
+
+
+# ---- one write at a time ------------------------------------------------------------------------------------------------------------------
+
+@contextmanager
+def write_lock(conn):
+    """The write lock for a check and the write that rests on it (2026-12-27: a correction undone while a period was being counted stayed
+    in its saved result): taken before anything is read, so «the period is open» stays true until the caller commits. Inside a write
+    transaction of the caller nothing is begun. The caller commits; refused — or nothing written — the lock begun here is let go."""
+    if conn.in_transaction:
+        yield
+        return
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+    except sqlite3.OperationalError as err:
+        if "locked" not in str(err):
+            raise
+        raise FinanceError("Сейчас идёт другая запись (например, закрывается период). Ничего не записано — повторите через минуту.") from None
+    before = conn.total_changes
+    try:
+        yield
+    except BaseException:
+        conn.rollback()
+        raise
+    if conn.in_transaction and conn.total_changes == before:
+        conn.rollback()
+
+
+def locked(work):
+    """`work(conn, …)` whole under write_lock."""
+    @wraps(work)
+    def under(conn, *args, **kwargs):
+        with write_lock(conn):
+            return work(conn, *args, **kwargs)
+    return under
 
 
 # ---- closed periods («Раздел прибыли → Закрыть период», finance_split) ------------------------------------------------------------------
@@ -238,6 +276,7 @@ def delete_expense(conn, row_id, now: str, author: str) -> None:
     old = _expense(conn, row_id)
     check_open(conn, old["day"])
     conn.execute("UPDATE finance_expense SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
+    check_open(conn, old["day"])                    # again, the write lock is ours now: closed while this write waited — refused
     _event(conn, now, author, "expense", row_id, "delete", "Расход удалён: " + _expense_text(old, conn))
 
 
@@ -427,6 +466,7 @@ def delete_receipt(conn, row_id, now: str, author: str, names) -> None:
     old = _receipt(conn, row_id)
     check_open(conn, old["day"])
     conn.execute("UPDATE finance_card_receipt SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
+    check_open(conn, old["day"])                    # again, the write lock is ours now: closed while this write waited — refused
     if old["order_id"]:
         from . import money_refund                       # «Вернули клиенту» (2026-12-16): never less on the card than given back
         money_refund.check_covered(conn, old["order_id"], old["receiver"])
