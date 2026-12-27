@@ -1,0 +1,19 @@
+{# «Проверьте»: the news as it will be seen, whom, how many. Only the button here sends (routes_panel_news.team_news_save) #}
+{% extends "base.html" %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block title %}Проверьте новость · Tires Sync{% endblock %}
+{% block head %}{% include "_panel_news_head.html" %}{% endblock %}
+{% macro hidden() %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if news_id %}<input type="hidden" name="news_id" value="{{ news_id }}">{% endif %}
+{% for k in ("title", "subtitle", "date_from", "date_to") %}<input type="hidden" name="{{ k }}" value="{{ d[k] }}">{% endfor %}<textarea name="body" hidden>
+{{ d.body }}</textarea>{% if d.again %}<input type="hidden" name="again" value="1">{% endif %}{% for t in to %}<input type="hidden" name="to" value="{{ t }}">{% endfor %}{% endmacro %}
+{% macro look() %}<div class="pn-win pn-win--look"><div class="pn-top"><span class="pn-kind">Новость</span><span class="pn-x" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></div><div class="pn-scroll">{% with n = d, attrs = false %}{% include "_panel_news_text.html" %}{% endwith %}</div></div>{% endmacro %}
+{% block content %}
+<header class="page-head"><div><h1>Проверьте новость</h1><p class="sub">{% if news_id %}Правка ещё не сохранена.{% else %}Пока ничего не отправлено.{% endif %}</p></div></header>
+{% if moved %}<div class="flash flash--info" role="alert"><div class="flash-text">Список получателей изменился, пока вы проверяли: теперь {{ people|length }}. Посмотрите ещё раз.</div></div>{% endif %}
+<section class="card"><div class="card-body stack" style="gap:var(--s-2)"><div>Показывать: <b>{{ d.date_from|day }} — {{ d.date_to|day }}</b> включительно{% if later %} · появится сама {{ d.date_from|day }}{% endif %}</div>
+<div>Кому: <b>{{ whom }}</b></div>{% if d.again %}<div><span class="badge badge--warn">Снова всплывёт у всех, даже у закрывших</span></div>{% endif %}
+<details class="pn-names" open><summary>Получат сейчас: <b data-news-people>{{ people|length }}</b></summary>{% for title, got in groups %}<p class="small"><b>{{ title }} ({{ got|length }}):</b> {% for p in got %}{{ p.name }}{% if p.company or p.place %} <span class="muted">({{ [p.company, p.place]|select|join(", ") }})</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}</p>{% endfor %}{% if open_groups %}<p class="small muted">Кто появится в выбранной группе позже, тоже увидит новость, пока она действует.</p>{% endif %}</details></div></section>
+<div class="pn-looks"><figure class="pn-look pn-look--phone"><figcaption>На телефоне</figcaption><div class="pn-screen">{{ look() }}</div></figure><figure class="pn-look pn-look--desk"><figcaption>На компьютере</figcaption><div class="pn-screen">{{ look() }}</div></figure></div>
+<div class="pn-send card"><form method="post" action="/team/news/check">{{ hidden() }}<button class="btn btn--secondary" name="how" value="back">Вернуться к правке</button></form>
+<form method="post" action="/team/news/save" data-once data-news-send>{{ hidden() }}{{ once }}<input type="hidden" name="people" value="{{ people|length }}"><button class="btn btn--primary">{{ "Сохранить" if news_id else "Запланировать" if later else "Отправить" }} · получателей: {{ people|length }}</button></form></div>
+{% endblock %}

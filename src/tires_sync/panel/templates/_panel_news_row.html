@@ -1,0 +1,1 @@
+<a class="pn-row{% if n.fresh and pn_mine.marks %} is-new{% endif %}" href="/panel-news#n-{{ n.id }}" data-news-open="{{ n.id }}"><span class="pn-row-t">{{ n.title }}</span>{% if n.subtitle %}<span class="pn-row-s">{{ n.subtitle }}</span>{% endif %}<span class="pn-row-d">по {{ n.date_to[8:10] }}.{{ n.date_to[5:7] }}.{{ n.date_to[:4] }}</span></a>

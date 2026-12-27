@@ -29,6 +29,7 @@ MOSCOW_AUDIT = frozenset({
     "point_cash", "point_cash_confirm", "point_cash_cancel",                               # «Сняли с кассы» (point_cash): local_iso
     "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed", "site_order_patch", "site_client", "site_offer_unavailable",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
+    "panel_news_sent", "panel_news_saved", "panel_news_stopped", "panel_news_resumed", "panel_news_extended", "panel_news_deleted",   # «Новости для панелей»: local_iso
     "points_late_counted", "points_late_undone",                      # «Учесть в следующем периоде» (finance_split.count_points_late): local_iso
     "ads_bid_set", "ads_bid_threshold", "calc_terms_moved", "sales_terms_recount", "sales_terms_recount_undo",
     "finance_import_link", "finance_import_link_undo",              # «Повтор импорта» (import_link.choose): local_iso      # «Изменить цену просмотра» (ads_bid_set): local_iso
@@ -594,6 +595,8 @@ def create_app(config: dict) -> Flask:
     routes_calendar.register(app)
     from . import routes_team                                          # «Сообщения»: the inner chats of the team (team_chat, №82)
     routes_team.register(app)
+    from . import routes_panel_news                                    # «Команда → Новости для панелей» and the news of a panel (2026-12-27)
+    routes_panel_news.register(app)
     from . import routes_messenger                                     # «Чаты → Точки / Клиенты B2B» and the window (messenger, 2026-12-17)
     routes_messenger.register(app)
     from . import routes_delivery                                      # «Доставки» and the panel of a driver (delivery, 2026-12-17)

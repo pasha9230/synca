@@ -12,11 +12,13 @@
 {% if current_user().acting %}<link rel="stylesheet" href="{{ url_for('static', filename='work-as.css') }}">
 {% include "_work_as_bar.html" %}{% endif %}
 <header class="drv-top"><strong>Tires Sync</strong><span class="drv-me">{{ current_user().display_name or current_user().login }}</span>
+{% include "_panel_news_bell.html" %}
 {% if not current_user().acting %}<form method="post" action="/logout" class="drv-out"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="drv-link">Выйти</button></form>{% endif %}</header>
 <main class="drv-main">
 <div role="status" aria-live="polite">{% for kind, message in get_flashed_messages(with_categories=true) %}<div class="drv-flash {{ 'drv-flash--err' if kind == 'error' else ('drv-flash--ok' if kind == 'ok' else '') }}">{{ message }}</div>{% endfor %}</div>
 {% block content %}{% endblock %}
 </main>
+{% include "_panel_news.html" %}
 <nav class="drv-nav" aria-label="Разделы">
 <a href="/driver"{% if tab == "today" %} aria-current="page"{% endif %}>Сегодня</a>
 <a href="/driver/car"{% if tab == "car" %} aria-current="page"{% endif %}>В машине</a>

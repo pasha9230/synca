@@ -1,0 +1,2 @@
+{# one news as its reader sees it: plain text only, the lines kept (pn-body). attrs: inside the window (panel_news.js) #}
+<article class="pn-one"{% if attrs %} data-pn="{{ n.id }}" data-round="{{ n.round }}" data-fresh="{{ 1 if n.fresh else 0 }}" data-until="{{ n.date_to[8:10] }}.{{ n.date_to[5:7] }}.{{ n.date_to[:4] }}" hidden{% endif %}><h2 class="pn-title">{{ n.title }}</h2>{% if n.subtitle %}<p class="pn-sub">{{ n.subtitle }}</p>{% endif %}{% if n.body %}<div class="pn-body">{{ n.body }}</div>{% endif %}</article>

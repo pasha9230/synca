@@ -1,0 +1,2 @@
+{# the news of the office on «Сводки» and «Уведомления» of a point: on a phone the bell of the top bar is not drawn #}
+{% set pn_mine = panel_news_mine() %}{% if pn_mine.rows %}<section class="pn-box" data-pn-list aria-label="Новости"><h2>Новости</h2>{% for n in pn_mine.rows %}{% include "_panel_news_row.html" %}{% endfor %}</section>{% endif %}
