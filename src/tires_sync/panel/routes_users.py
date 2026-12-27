@@ -4,7 +4,7 @@ from __future__ import annotations
 from flask import abort, flash, redirect, render_template, request, session
 
 from .. import b2b_groups, b2b_methods, client_terms, login_policy, order_points as points, roles, store, users, users_admin
-from .common import author, can_post, current_user, drop_session, end_as_point, get_conn, login_blocked, login_failed, now_iso, role_names
+from .common import author, can_post, current_user, drop_session, drop_stale_session, end_as_point, get_conn, login_blocked, login_failed, now_iso, role_names, session_valid
 
 
 def _user_field(message: str) -> str:
@@ -33,6 +33,12 @@ def _back():
     """Back where the form was sent from: the card of a person or the list (only an address of «Пользователи»)."""
     target = str(request.form.get("next") or "")
     return redirect(target if target.startswith("/users") and "//" not in target and "\\" not in target else "/users")
+
+
+def _forget_stale() -> None:
+    """An open page (an invitation, a new password) never draws the menu and the counters of a session that is over."""
+    if session.get("user") and not session_valid():
+        drop_stale_session()
 
 
 def register(app) -> None:
@@ -306,6 +312,7 @@ def register(app) -> None:
         """Open: the person sets a new password and, if wanted, a new login from the one-time link. A wrong token sent in its form counts
         as a failed login, like an invitation."""
         conn = get_conn()
+        _forget_stale()
         if login_blocked(conn):
             return render_template("login_reset.html", reset=None, error="Слишком много попыток. Подождите и повторите."), 429
         reset = users.find_login_reset(conn, token, now_iso())
@@ -330,6 +337,7 @@ def register(app) -> None:
     def invite_page(token):
         """Open: the person sets their login and password from the one-time link. A wrong token sent in its form counts as a failed login."""
         conn = get_conn()
+        _forget_stale()
         if login_blocked(conn):
             return render_template("invite.html", invite=None, error="Слишком много попыток. Подождите и повторите."), 429
         invite = users.find_invite(conn, token, now_iso())
