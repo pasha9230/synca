@@ -16,6 +16,9 @@ from .common import current_user, get_conn, now
 from .routes_orders import local_iso
 
 QTY_DEFAULT = 4
+PAGES_A_MINUTE = 60          # the page and its form, per address
+PHOTOS_A_MINUTE = 900        # the photos of a page, a limit of their own: 30 positions opened by several people behind one address
+MISSES_A_MINUTE = 60         # tokens that name no live link, of the page, the form and the photos together: a guess is never cheaper by a photo
 _hits: dict = {}
 
 
@@ -32,6 +35,12 @@ def allow(kind: str, key: str, limit: int, window: float, clock=time.monotonic) 
         for k in [k for k, v in _hits.items() if not v or at - v[-1] > 3600][:2500]:
             _hits.pop(k, None)
     return True
+
+
+def _full(kind: str, key: str, limit: int, window: float, clock=time.monotonic) -> bool:
+    """Is the limit used up already; counts nothing."""
+    at = clock()
+    return sum(1 for hit in _hits.get((kind, key), ()) if at - hit <= window) >= limit
 
 
 def _base(conn) -> str:
@@ -268,9 +277,19 @@ def register(app) -> None:
         return {"link": link, "client": name, "phone": phone, "rows": rows, "until": _msk(link["expires_at"])}
 
     def _limited():
-        return not allow("p", request.remote_addr or "?", 60, 60.0)
+        who = request.remote_addr or "?"
+        return _full("p-miss", who, MISSES_A_MINUTE, 60.0) or not allow("p", who, PAGES_A_MINUTE, 60.0)
+
+    def _photo_limited():
+        """The photos never eat the limit of the page; an address that guesses tokens is refused here as well, a good token too."""
+        who = request.remote_addr or "?"
+        return _full("p-miss", who, MISSES_A_MINUTE, 60.0) or not allow("p-photo", who, PHOTOS_A_MINUTE, 60.0)
+
+    def _missed():
+        allow("p-miss", request.remote_addr or "?", MISSES_A_MINUTE, 60.0)
 
     def _gone():
+        _missed()
         response = make_response(render_template("share_buyer_gone.html"), 404)
         return response
 
@@ -287,11 +306,12 @@ def register(app) -> None:
 
     @app.route("/p/<token>/i/<int:pos>")
     def buyer_photo(token, pos):
-        if _limited():
+        if _photo_limited():
             abort(429)
         conn = get_conn()
         link = client_share.find(conn, token, now())
         if link is None or not link["live"]:
+            _missed()
             abort(404)
         line = next((l for l in client_share.items(conn, link["id"]) if l["pos"] == pos), None)
         view = rs._offers(app, conn)

@@ -1289,9 +1289,10 @@
   // 13f) Бесшовность (2026-11-28): раскрытый или свёрнутый блок <details data-remember="ключ"> остаётся таким же после обновления страницы
   //      и кнопок (один ключ — одно состояние на всех страницах вкладки: «Дополнительно» во всех карточках заказов, «Все этапы» точки).
   //      Ответ клиенту, набранный и ещё не отправленный, возвращается в поле чата после обновления; после «Отправить» черновик удаляется
-  //      (не ушло — текст вернёт сама панель, её черновик главнее). Только sessionStorage этой вкладки: без него — всё как раньше.
+  //      Не ушло — текст отправки лежит в localStorage (ключ на чат), панель помечает форму data-unsent, и он возвращается в поле; пометки
+  //      нет (ушло или могло уйти) — текст стирается. Раньше он лежал в cookie, и три длинных ответа её переполняли (2026-12-26).
   (function () {
-    var OPEN = "tires.details-open", DRAFT = "tires.chat-draft:";
+    var OPEN = "tires.details-open", DRAFT = "tires.chat-draft:", UNSENT = "tires.chat-unsent:";
     function opened() { try { return JSON.parse(sessionStorage.getItem(OPEN) || "{}") || {}; } catch (e) { return {}; } }
     var kept = opened();
     document.querySelectorAll("details[data-remember]").forEach(function (d) {
@@ -1311,20 +1312,30 @@
       var form = area && area.tagName === "TEXTAREA" && area.name === "text" && area.form;
       return form && form.matches && form.matches("form[data-photo-form]") ? DRAFT + form.getAttribute("action") : null;
     }
+    function keepUnsent(form, text) {                                  // the text of the last «Отправить» of the chat; "" — nothing to keep
+      var key = UNSENT + form.getAttribute("action");
+      try { if (text) localStorage.setItem(key, text); else localStorage.removeItem(key); } catch (e) { /* private mode */ }
+    }
     document.querySelectorAll('form[data-photo-form] textarea[name="text"]').forEach(function (area) {
-      var text = null;
+      var text = null, unsent = null, refused = area.form.getAttribute("data-unsent") === "1";
       try { text = sessionStorage.getItem(draftKey(area)); } catch (e) { text = null; }
-      if (text && !area.value) area.value = text;
+      try { unsent = localStorage.getItem(UNSENT + area.form.getAttribute("action")); } catch (e) { unsent = null; }
+      if (!refused) keepUnsent(area.form, "");
+      else if (area.value) keepUnsent(area.form, area.value);          // the panel gave the text of an old cookie, once
+      if (!area.value && (text || (refused && unsent))) area.value = text || unsent;
     });
     document.addEventListener("input", function (e) {
       var key = draftKey(e.target);
       if (!key) return;
       try { if (e.target.value) sessionStorage.setItem(key, e.target.value); else sessionStorage.removeItem(key); } catch (err) { /* private mode */ }
+      if (!e.target.value) keepUnsent(e.target.form, "");               // cleared by hand: it does not come back
     });
     document.addEventListener("submit", function (e) {
       var form = e.target;
       if (!form.matches || !form.matches("form[data-photo-form]")) return;
       try { sessionStorage.removeItem(DRAFT + form.getAttribute("action")); } catch (err) { /* private mode */ }
+      var area = form.elements && form.elements.text;
+      if (area && !form.elements.again) keepUnsent(form, area.value);
     }, true);
   })();
 

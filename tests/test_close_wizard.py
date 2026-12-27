@@ -130,6 +130,46 @@ def test_only_the_owner_and_the_partner(world):
     assert fs.periods(conn) == []
 
 
+def test_a_period_not_over_yet_is_refused_by_the_page_and_the_server(world):
+    """The review 2026-12-26: «По» = today or later is never closed (what the points earn on the day after the closing would lie in the
+    profit of no period); the day after — as before."""
+    from datetime import datetime
+    app, conn, client = world
+    for hour, closes in ((12, False), (20, False)):                                # 20:00 UTC of the 19th: the 20th in Moscow already
+        day = 20 if hour == 12 else 19
+        app.config["NOW"] = lambda d=day, h=hour: datetime(2026, 11, d, h, 0, 0)
+        html = page(client, "24100")
+        assert ok_of(html)["period"] == "0" and button_off(html) and "Период ещё не закончился" in html and "19.11" in html
+        r = close(client, "24100")
+        assert r.status_code == 302 and "closed=" not in r.headers["Location"] and fs.periods(conn) == []
+    app.config["NOW"] = lambda: datetime(2026, 11, 21, 6, 0, 0)                    # the day after: closed
+    assert ok_of(page(client, "24100"))["period"] == "1"
+    assert "closed=" in close(client, "24100").headers["Location"] and len(fs.periods(conn)) == 1
+
+
+def test_the_very_days_of_a_closed_period_open_its_saved_count_and_the_act_needs_the_export(world):
+    from tires_sync import roles
+    app, conn, client = world
+    assert "closed=" in close(client, "24100").headers["Location"]
+    pid = fs.periods(conn)[0]["id"]
+    r = client.get("/finance/split?from=%s&to=%s" % (FROM, TO))
+    assert r.status_code == 302 and r.headers["Location"].endswith("/finance/split/period/%d" % pid)
+    assert client.get("/finance/split?from=%s&to=2026-11-19" % FROM).status_code == 200      # other days: the count, as before
+    saved = client.get(r.headers["Location"]).get_data(as_text=True)
+    assert 'href="/finance/split" data-split-back' in saved and 'href="/finance/split#split-records"' in saved
+    assert "/finance/split?from=%s" % FROM not in saved                              # no link back onto the page itself
+    assert "data-act-link" in saved and client.get("/finance/split/period/%d/act.xlsx" % pid).status_code == 200
+    partner = as_user(app, conn, "partner1", "partner")
+    assert partner.get("/finance/split/period/%d/act.xlsx" % pid).status_code == 200
+    roles.set_role(conn, "partner", {}, set(roles.role_perms(conn, "partner")["rights"]) - {"export_finance"}, "2026-11-30T12:00:00", "owner")
+    conn.commit()
+    assert partner.get("/finance/split/period/%d/act.xlsx" % pid).status_code == 403
+    page_ = partner.get("/finance/split/period/%d" % pid)
+    assert page_.status_code == 200 and "act.xlsx" not in page_.get_data(as_text=True)
+    done = partner.get("/finance/close?from=%s&to=%s&closed=%d" % (FROM, TO, pid)).get_data(as_text=True)
+    assert "data-close-done" in done and "data-close-act" not in done
+
+
 def test_the_page_on_a_phone_and_the_links(world):
     app, conn, client = world
     html = page(client, "24100")

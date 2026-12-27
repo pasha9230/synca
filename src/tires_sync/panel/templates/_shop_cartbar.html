@@ -1,0 +1,3 @@
+{# «В корзине N шт · сумма · Оформить» of the client's catalog (the owner's mock-up 2026-12-26), kept at the bottom of the window while something
+   that can be bought is in the cart (routes_shop._cart_bar). The price hidden by the client in «Колонки»: no sum here either. #}
+{% if cart_bar is defined and cart_bar %}<a class="shop-cartbar" href="/shop/cart" data-cart-bar><span>В корзине {{ cart_bar.qty }} шт</span><b>{% if "price" not in hidden %}{{ cart_bar.total|money }} · {% endif %}Оформить →</b></a>{% endif %}

@@ -481,6 +481,7 @@ def test_a_task_of_a_switched_off_user_goes_to_the_owner_and_avito_notes_are_not
     h = chat(conn)
     conn.execute("UPDATE avito_chat SET responsible = 'worker2' WHERE id = ?", (h,))
     task = inquiry.add_callback(conn, at(10)[:16], "", NOW, "owner", chat_row=h)
+    users.add_user(conn, "boss2", "длинный-пароль-2", NOW)          # the last administrator is never switched off (users._keep_an_owner, 2026-12-26)
     users.set_active(conn, "worker2", False, NOW, "owner")
     conn.commit()
     from tires_sync import order_alerts, tasks

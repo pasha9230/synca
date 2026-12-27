@@ -27,7 +27,7 @@ UTC_AUDIT = frozenset({
     "b2b_money", "b2b_money_undo", "b2b_credit_limit", "b2b_credit_settings", "b2b_address_confirmed", "b2b_point_made", "b2b_cash_received", "b2b_cash_undone",
     "b2b_company_created", "b2b_company_saved", "b2b_company_removed", "b2b_point_joined", "b2b_point_left",   # «Компании» (b2b_groups)
     "b2b_member_added", "b2b_member_saved", "b2b_member_off", "b2b_member_on", "b2b_member_password",
-    "b2b_member_removed", "b2b_company_restored", "b2b_invite_applied", "b2b_invite_unfinished", "b2b_orders_switch",
+    "b2b_member_removed", "b2b_company_restored", "b2b_invite_applied", "b2b_invite_unfinished", "b2b_orders_switch", "b2b_look_changed", "b2b_nav_moved", "b2b_look_reset",
     "account_addr_split", "account_addresses", "account_brands", "channel_export", "product_category", "channel_markup", "channel_markup_cancel", "site_price_mode", "b2b_price_base", "channel_brand", "sales_channel", "account_chats_send", "account_created", "account_modes", "account_own_photos", "account_pricing", "alert",
     "b2b_referral_new", "b2b_referral_closed", "b2b_referral_level", "b2b_referral_paid", "b2b_referral_paid_undo", "b2b_referral_settings",
     "b2b_kpi_version", "b2b_kpi_version_undo", "b2b_kpi_award", "b2b_kpi_refuse", "b2b_kpi_award_undo", "b2b_kpi_writeoff",   # «Программы (KPI)»:
@@ -43,7 +43,7 @@ UTC_AUDIT = frozenset({
     "own_price_confirmed", "owner_login", "point_compare_shown", "point_income_shown", "stock_own_module", "stock_place_added", "stock_move", "wait_autosend","point_rule", "secret_cleared", "secret_set", "secrets_cleared", "service_pause", "health_fail", "health_ok", "settings_cancel",
     "settings_confirm", "settings_init", "settings_rollback", "share_created", "share_labels", "share_price_toggled", "share_revoked",
     "sheet_keep_from", "shop_responsible", "shop_tochki_stale", "supplier_created", "supplier_switched", "calc_term_added",
-    "ui_new", "user_added", "user_off", "user_on", "user_password", "user_removed", "user_role", "role_created", "role_saved", "role_removed", "role_funcs", "user_perms", "user_sheet_label",
+    "ui_new", "user_added", "user_off", "user_on", "user_password", "user_removed", "user_role", "role_created", "role_saved", "role_removed", "role_hidden", "role_shown", "role_funcs", "user_perms", "user_sheet_label",
     "vk_answer_failed", "vk_catchup",
     "sale_added", "sale_reversed",            # by both clocks, shown as UTC (panel.audit_dt): a sale typed by hand
     "ids_bound", "account_live",              # by both clocks, told by the author in panel.audit_dt

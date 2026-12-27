@@ -4,22 +4,27 @@
 {% macro stud_icon() -%}
 <svg class="i shop-ico-stud" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2v20M2.2 7l15.6 10M2.2 17L17.8 7"/><path class="shop-spike" d="M18 11.5l4.5 9h-9z"/></svg>
 {%- endmacro %}
-{% macro season_icons(r) -%}
-<span class="shop-ico-season">{%- if r.season == "Лето" -%}<span class="shop-ico shop-ico--sun" title="Лето">{{ icon("sun") }}</span>
+{% macro season_icons(r, word=False) -%}{# `word`: the season is also written beside its icon #}
+<span class="shop-ico-season{{ " shop-ico-season--word" if word }}">{%- if r.season == "Лето" -%}<span class="shop-ico shop-ico--sun" title="Лето">{{ icon("sun") }}</span>
 {%- elif r.season == "Всесезонные" -%}<span class="shop-ico shop-ico--sun" title="Всесезонные">{{ icon("sun") }}</span><span class="shop-ico shop-ico--snow" title="Всесезонные">{{ icon("snow") }}</span>
 {%- elif r.season == "Зима" and not r.studs -%}<span class="shop-ico shop-ico--snow" title="Зима, без шипов">{{ icon("snow") }}</span>
 {%- elif not r.season and not r.studs %}—{% endif -%}
 {%- if r.studs %}<span class="shop-ico shop-ico--stud" title="{{ r.season ~ ', ' if r.season }}шипы">{{ stud_icon() }}</span>{% endif -%}
-{%- if r.season or r.studs %}<span class="sr-only">{{ r.season }}{% if r.studs %}{{ " · " if r.season }}шипы{% endif %}</span>{% endif -%}</span>
+{%- if r.season or r.studs %}<span class="{{ "shop-season-w" if word else "sr-only" }}">{{ r.season }}{% if r.studs %}{{ " · " if r.season }}шипы{% endif %}</span>{% endif -%}</span>
 {%- endmacro %}
-{% macro cart_button(r) -%}
-<button class="btn btn--primary btn--sm shop-buy-btn" title="{{ 'Ещё в корзину' if r.in_cart else 'В корзину' }}">{{ icon("cart") }}<span class="shop-buy-t">{{ "Ещё" if r.in_cart else "В корзину" }}</span></button>
+{# «В корзину» of a row, one for every view (the owner's mock-up 2026-12-26): «−», the quantity, «+» and the button with the sum of what is
+   chosen. `price_shown`: the client's own price stands in this row — only then the sum (and the price the browser multiplies,
+   static/shop_catalog.js) is on the button: nothing the page does not already show. In the cart already: the button says how many. #}
+{% macro buy_form(r, price_shown=True) -%}
+<form method="post" action="/shop/cart/add" class="shop-buy" data-buy{% if price_shown %} data-price="{{ r.price }}"{% endif %}><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="key" value="{{ r.key }}">
+<span class="shop-qty"><button type="button" class="shop-qty-b" data-step="-1" aria-label="Уменьшить количество">−</button><input class="input input--num" type="number" name="qty" value="{{ r.qty }}" min="1" max="{{ r.qty_max }}" inputmode="numeric" aria-label="Количество, шт."><button type="button" class="shop-qty-b" data-step="1" aria-label="Увеличить количество">+</button></span>
+<button class="btn btn--primary btn--sm shop-buy-btn{{ " is-in" if r.in_cart }}" title="{{ 'Ещё в корзину' if r.in_cart else 'В корзину' }}">{% if r.in_cart %}<span class="shop-buy-t">В корзине: {{ r.in_cart }} шт{{ icon("check") }}</span>{% else %}<span class="shop-buy-t">В корзину</span>{% endif %}<span class="shop-buy-sum" data-buy-sum{% if r.in_cart %} data-more="ещё "{% endif %}>{{ "ещё " if r.in_cart }}{{ r.qty }} шт{% if price_shown %} · {{ (r.price * r.qty)|money }}{% endif %}</span></button></form>
 {%- endmacro %}
 {% macro sort_arrow(f, key) -%}
 {%- if f.sort == key %} {{ icon("arrow-down" if f.descending else "arrow-up", "shop-sort-i") }}<span class="sr-only">{{ "по убыванию" if f.descending else "по возрастанию" }}</span>{% endif -%}
 {%- endmacro %}
 {% macro view_seg(view, view_links, cls="") -%}
-<div class="shop-seg shop-seg--ico {{ cls }}" role="group" aria-label="Вид"><a href="{{ view_links.table }}" title="Таблица"{% if view != "tiles" %} class="is-active" aria-current="true"{% endif %}>{{ icon("list") }}<span class="sr-only">Таблица</span></a><a href="{{ view_links.tiles }}" title="Плитка"{% if view == "tiles" %} class="is-active" aria-current="true"{% endif %}>{{ icon("grid") }}<span class="sr-only">Плитка</span></a></div>
+<div class="shop-seg shop-seg--ico {{ cls }}" role="group" aria-label="Вид каталога"><a href="{{ view_links.table }}" title="Список"{% if view != "tiles" %} class="is-active" aria-current="true"{% endif %}>{{ icon("list") }}<span class="shop-seg-t">Список</span></a><a href="{{ view_links.tiles }}" title="Плитка"{% if view == "tiles" %} class="is-active" aria-current="true"{% endif %}>{{ icon("grid") }}<span class="shop-seg-t">Плитка</span></a></div>
 {%- endmacro %}
-{# «Вид 1 / Вид 2» of the block (the owner 2026-11-10): kept for the client (user_pref shop.fview, /shop/filters-view); the client's own page only #}
-{% macro fview_toggle() %}{% if cart %}<form method="post" action="/shop/filters-view" class="shop-fview"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><span class="sr-only">Вид блока подбора</span>{% for n in (1, 2) %}<button name="fv" value="{{ n }}"{% if (fview or 1) == n %} class="is-active" aria-pressed="true"{% else %} aria-pressed="false"{% endif %}>Вид {{ n }}</button>{% endfor %}</form>{% endif %}{% endmacro %}
+{# «Простые / Расширенные фильтры» («Вид 1 / Вид 2» until 2026-12-26) of the block (the owner 2026-11-10): kept for the client (user_pref shop.fview, /shop/filters-view); the client's own page only #}
+{% macro fview_toggle() %}{% if cart %}<form method="post" action="/shop/filters-view" class="shop-fview"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><span class="sr-only">Набор фильтров</span>{% for n, name in ((1, "Простые фильтры"), (2, "Расширенные фильтры")) %}<button name="fv" value="{{ n }}"{% if (fview or 1) == n %} class="is-active" aria-pressed="true"{% else %} aria-pressed="false"{% endif %}>{{ name }}</button>{% endfor %}</form>{% endif %}{% endmacro %}

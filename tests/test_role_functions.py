@@ -50,8 +50,7 @@ def test_every_function_names_real_forms_of_one_section_and_right_and_every_expo
     for e, fn in functions.EXPORT_ENDPOINT.items():
         assert e in rules and fn in functions.BY_KEY, e
     files = {e for e, r in rules.items() if re.search(r"export|\.xlsx|\.csv", r.rule)}
-    documents = {"settings_channel_export", "orders_km_file_download", "orders_km_file_source", "finance_split_act", "finance_report_act",
-                 "finance_report_saved_act"}                           # a channel's feed, the files of MIM, the acts: not «Выгрузить»
+    documents = {"settings_channel_export", "orders_km_file_download", "orders_km_file_source"}     # a channel's feed, the files of MIM: not «Выгрузить» (the acts of the split and of the report are, 2026-12-26)
     assert files - documents == set(functions.EXPORT_ENDPOINT)
     import tires_sync
     from pathlib import Path
@@ -67,12 +66,13 @@ def test_every_function_names_real_forms_of_one_section_and_right_and_every_expo
 def test_the_table_is_the_owners_and_shows_every_role_the_owner_locked(tmp_path):
     app = make_app(tmp_path)
     owner = owner_client(app)
-    page = owner.get("/settings/roles").get_data(as_text=True)
-    assert "Права по ролям" in page and "Сохранить всё" in page and "data-roles-search" in page and "roles_matrix.js" in page
-    assert 'name="m.chats.r.km_mark"' in page and 'name="m.partner.s.orders"' in page
-    assert 'name="m.owner.' not in page                                # «Администратор»: always everything
-    assert 'name="m.client.r.export_shop"' in page and 'name="m.client.r.export_orders"' not in page
-    assert 'name="m.point.r.export_orders"' in page and 'name="m.point.r.km_mark"' not in page
+    pages = {key: owner.get("/settings/roles?role=" + key).get_data(as_text=True) for key in users.ROLES}      # one role at a time (2026-12-26)
+    assert "data-roles-search" in pages["chats"] and "roles_matrix.js" in pages["chats"]
+    assert 'name="m.chats.r.km_mark"' in pages["chats"] and 'name="m.partner.s.orders"' in pages["partner"]
+    assert 'name="m.chats.' not in pages["partner"]
+    assert 'name="m.owner.' not in pages["owner"]                      # «Администратор»: always everything
+    assert 'name="m.client.r.export_shop"' in pages["client"] and 'name="m.client.r.export_orders"' not in pages["client"]
+    assert 'name="m.point.r.export_orders"' in pages["point"] and 'name="m.point.r.km_mark"' not in pages["point"]
     partner, conn = person(app, "partner")
     assert partner.get("/settings/roles").status_code == 403
     assert post(partner, "/settings/roles/table", "tok", m="chats", **{"m.chats.r.km_mark": "1"}).status_code == 403
@@ -203,9 +203,8 @@ def test_like_another_role_and_an_own_role_keeps_its_switches(tmp_path):
     assert "как у роли «Менеджер чатов»" in audit_text(next(a for a in roles.journal(conn) if a["action"] == "role_funcs"))
     with pytest.raises(users.UserError):
         roles.copy_like(conn, "client", "partner", NOW, "owner")                # another kind: the sections are not the same
-    page = owner.get("/settings/roles").get_data(as_text=True)
-    client_like = re.search(r'name="key" value="client">(.*?)</select>', page).group(1)
-    assert "Партнёр" not in client_like
+    assert "/settings/roles/table/like" in owner.get("/settings/roles?role=partner").get_data(as_text=True)
+    assert "/settings/roles/table/like" not in owner.get("/settings/roles?role=client").get_data(as_text=True)      # no other role of a client
     rid = roles.create(conn, "Старший", "chats", NOW, "owner")
     key = "r%d" % rid
     roles.set_role(conn, key, {}, set(roles.role_perms(conn, key)["rights"]) - {"export_orders"} | {"km_mark"}, NOW, "owner")
@@ -258,9 +257,11 @@ def test_the_three_money_functions_by_default_follow_the_money_right_and_never_a
         perms = roles.role_perms(conn, key)
         money = "money" in perms["rights"] and key not in ("point", "client")
         assert {"see_purchase", "see_profit", "see_bonus"} <= perms["rights"] if money else not {"see_purchase", "see_profit", "see_bonus"} & perms["rights"], key
-    page = owner_client(app).get("/settings/roles").get_data(as_text=True)
+    owner = owner_client(app)
+    page = owner.get("/settings/roles?role=partner").get_data(as_text=True)
     assert "Видеть закупку" in page and "Видеть прибыль" in page and "Видеть бонус + ЕЖ" in page
-    assert 'name="m.point.r.see_purchase"' not in page and 'name="m.client.r.see_profit"' not in page
+    assert 'name="m.point.r.see_purchase"' not in owner.get("/settings/roles?role=point").get_data(as_text=True)
+    assert 'name="m.client.r.see_profit"' not in owner.get("/settings/roles?role=client").get_data(as_text=True)
 
 
 def test_the_partner_without_the_profit_keeps_the_purchase_in_the_list_and_the_file(tmp_path):

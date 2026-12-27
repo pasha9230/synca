@@ -3,10 +3,10 @@
 The office (section «Чаты», never a point nor a client): /chats/points, /chats/clients, /chats/all — the dialogs; /chats/m/<id> — one open.
 A point (its own point only, «Работать как точка» too): /my-point/messenger. A client (its own only): /shop/messenger. The icon at the bottom
 right of their panels opens the window (the owner 2026-12-17), «Развернуть» — the page of the dialog. A point: messenger.js (no reload, a
-look every few seconds); without JS the link opens the page itself. A client: the catalog runs no script (its strict CSP), so the icon is
+look every few seconds); without JS the link opens the page itself. A client: the window needs no script (its strict CSP), so the icon is
 a link «?chat=1» of the same page, drawn by the server with the window open (the read marks then), its form sends and comes back there.
 The owner 2026-12-18: the client's new messages come by themselves with a sound — the same messenger.js, the only script of those pages,
-let in by a nonce of the answer (nonce(); the catalog itself stays without scripts and works as before without JS).
+let in by a nonce of the answer (nonce(); the catalog also has its own shop_catalog.js since 2026-12-26 and works without JS).
 A dialog that is not one's own answers 404, as one that is not there."""
 from __future__ import annotations
 
