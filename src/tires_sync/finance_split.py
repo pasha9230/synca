@@ -470,7 +470,6 @@ def _check_version_day(conn, valid_from: str) -> None:
                          "не пересчитываются." % _ru_day(last))
 
 
-@finance.locked
 def save_share_version(conn, channel_id, valid_from, shares: dict, now: str, author: str) -> int:
     """A version of the shares of a channel from «Действует с» (a version of that very day is replaced: the old one is kept deleted).
     The shares add up to 100 %; a participant «выключен» gets none."""
@@ -507,7 +506,6 @@ def save_share_version(conn, channel_id, valid_from, shares: dict, now: str, aut
     return int(cur.lastrowid)
 
 
-@finance.locked
 def delete_share_version(conn, version_id, now: str, author: str) -> None:
     row = conn.execute("SELECT id, channel_id, valid_from, shares FROM split_share WHERE id = ? AND deleted_at = ''", (version_id,)).fetchone()
     if row is None:
@@ -674,7 +672,6 @@ def _advance_text(conn, r: dict) -> str:
                                     (" · " + r["comment"]) if r["comment"] else "")
 
 
-@finance.locked
 def add_advance(conn, day, giver, holder, amount, comment, now: str, author: str, batch_id=None) -> int:
     row = {"day": check_day(day), "giver": check_member(conn, giver), "holder": check_member(conn, holder), "amount": check_amount(amount),
            "comment": check_comment(comment)}
@@ -690,7 +687,6 @@ def add_advance(conn, day, giver, holder, amount, comment, now: str, author: str
     return cur.lastrowid
 
 
-@finance.locked
 def delete_advance(conn, row_id, now: str, author: str) -> None:
     old = _advance(conn, row_id)
     finance.check_open(conn, old["day"])
@@ -1539,8 +1535,9 @@ def get_period(conn, period_id: int) -> Optional[dict]:
 
 @finance.locked
 def close_period(conn, start, end, now: str, author: str) -> int:
-    """Counts the open days start..end and saves the count, both under one write lock: a row of these days written or undone meanwhile
-    waits — it is in the count or it is refused, never saved in the count and gone after. The caller commits."""
+    """Counts the open days start..end and saves the count, both under one write lock: a correction of these days written or undone
+    meanwhile (and an import undone) waits — it is in the count or it is refused, never saved in the count and gone after. The caller
+    commits."""
     start, end = check_period(start, end)
     for p in periods(conn):
         if p["start"] <= end and p["end"] >= start:

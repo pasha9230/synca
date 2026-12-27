@@ -245,7 +245,6 @@ def _check_op(conn, row: dict) -> dict:
     return out
 
 
-@finance.locked
 def add_op(conn, row: dict, now: str, author: str) -> int:
     r = _check_op(conn, row)
     finance.check_open(conn, r["day"])
@@ -257,7 +256,6 @@ def add_op(conn, row: dict, now: str, author: str) -> int:
     return int(cur.lastrowid)
 
 
-@finance.locked
 def update_op(conn, op_id, row: dict, now: str, author: str) -> bool:
     old = get_op(conn, op_id)
     row = dict(row)
@@ -275,7 +273,6 @@ def update_op(conn, op_id, row: dict, now: str, author: str) -> bool:
     return True
 
 
-@finance.locked
 def delete_op(conn, op_id, now: str, author: str) -> None:
     old = get_op(conn, op_id)
     finance.check_open(conn, old["day"])
@@ -458,7 +455,6 @@ def add_bulk(conn, rows: List[dict], now: str, author: str) -> int:
 
 # ---- the balances typed by hand ---------------------------------------------------------------------------------------------------------
 
-@finance.locked
 def add_open(conn, wallet, day, amount, comment, now: str, author: str) -> int:
     from .amounts import parse_amount
     key = check_wallet(conn, wallet, spend=True)
@@ -478,7 +474,6 @@ def add_open(conn, wallet, day, amount, comment, now: str, author: str) -> int:
     return int(cur.lastrowid)
 
 
-@finance.locked
 def delete_open(conn, row_id, now: str, author: str) -> None:
     row = conn.execute("SELECT wallet, day, amount FROM finance_wallet_open WHERE id = ? AND deleted_at = ''", (row_id,)).fetchone()
     if row is None:
@@ -529,7 +524,6 @@ def point_payments(conn, until: str) -> List[dict]:
     return [g for g in groups.values() if abs(g["amount"]) >= CENT]
 
 
-@finance.locked
 def set_point_wallet(conn, pay_key: str, wallet, now: str, author: str) -> None:
     """The wallet one payment to a point was paid from (another than the default of the settings)."""
     found = re.fullmatch(r"(\d+)\|(.+)", str(pay_key or ""))

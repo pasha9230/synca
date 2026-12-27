@@ -379,12 +379,14 @@ def test_the_locks_are_kept_by_a_write_and_let_go_without_one(world):
         fs.close_period(conn, *WEEK, NOW, "owner")
     assert not conn.in_transaction
     with pytest.raises(finance.FinanceError, match="закрыт"):
-        finance.add_expense(conn, WEEK[0], "Домен", "100", "", NOW, "owner")
+        fs.add_adjust(conn, WEEK[0], "Акк-1", "-100", "проверка", "", NOW, "owner")
     assert not conn.in_transaction
-    eid = finance.add_expense(conn, NEXT[0], "Домен", "100", "", NOW, "owner")
+    fs.add_adjust(conn, NEXT[0], "Акк-1", "-100", "проверка", "", NOW, "owner")
     assert conn.in_transaction
-    conn.commit()
-    assert finance.update_expense(conn, eid, NEXT[0], "Домен", "100", "", NOW, "owner") is False and not conn.in_transaction
+    conn.rollback()
+    with finance.write_lock(conn):
+        assert conn.in_transaction
+    assert not conn.in_transaction                                                            # nothing written: let go
 
 
 def test_the_points_per_tyre_and_the_table_agree_with_the_card(world):
