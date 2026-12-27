@@ -24,7 +24,7 @@
 {% else %}<span data-report-status="live">не закрыт</span> — цифры считаются заново при каждом открытии.{% endif %}
 <div class="row" style="gap:var(--s-2);flex-wrap:wrap;margin-top:var(--s-3)">
 {% set base = ("/finance/report/%d"|format(kept.id)) if closed else "/finance/report" %}{% set q = "" if closed else "?" ~ query %}
-{% if p_ok %}<a class="btn btn--secondary btn--xs" href="{{ base }}/act.xlsx{{ q }}" data-report-act>Скачать акт (.xlsx)</a>
+{% if p_ok %}{% if has_right("export_finance") %}<a class="btn btn--secondary btn--xs" href="{{ base }}/act.xlsx{{ q }}" data-report-act>Скачать акт (.xlsx)</a>{% endif %}
 <a class="btn btn--secondary btn--xs" href="{{ base }}/cards{{ q }}" target="_blank" rel="noopener" data-report-cards>Карточки для телефона</a>
 <a class="btn btn--secondary btn--xs" href="{{ base }}/cards{{ q ~ ('&' if q else '?') }}download=1" data-report-cards-download>Скачать карточки</a>{% endif %}
 <a class="btn btn--secondary btn--xs" href="/dashboard?p=custom&from={{ start }}&to={{ end }}">Дашборд периода</a>
@@ -102,7 +102,7 @@
 {% if history %}<table class="table small"><thead><tr><th>Период</th><th>Вид</th><th>Состояние</th>{% if p_ok %}<th>Акт</th><th>Карточки</th>{% endif %}</tr></thead><tbody>
 {% for h in history %}<tr data-history="{{ h.id }}"><td><a href="/finance/report/{{ h.id }}">{{ h.start|day }}–{{ h.end|day }}</a></td><td>{{ kinds[h.kind] }}</td>
 <td>{% if h.status == "closed" %}закрыт {{ h.closed_at|short_dt }}, {{ names(h.closed_by) }}{% else %}черновик от {{ h.made_at|short_dt }}{% endif %}</td>
-{% if p_ok %}<td><a href="/finance/report/{{ h.id }}/act.xlsx">.xlsx</a></td><td><a href="/finance/report/{{ h.id }}/cards" target="_blank" rel="noopener">открыть</a></td>{% endif %}</tr>{% endfor %}</tbody></table>
+{% if p_ok %}<td>{% if has_right("export_finance") %}<a href="/finance/report/{{ h.id }}/act.xlsx">.xlsx</a>{% else %}—{% endif %}</td><td><a href="/finance/report/{{ h.id }}/cards" target="_blank" rel="noopener">открыть</a></td>{% endif %}</tr>{% endfor %}</tbody></table>
 {% else %}<p class="muted">Отчётов ещё нет: отчёт недели появится в воскресенье вечером, месяца — в последний день месяца.</p>{% endif %}</div></section>
 
 <details class="card" style="margin-bottom:var(--s-4)" data-report-settings><summary class="card-body small">Настройки отчёта</summary><div class="card-body">
