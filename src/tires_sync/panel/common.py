@@ -579,6 +579,12 @@ SECTION_OF.update(calendar_page="orders")                        # «Кален�
 TEAM_PAGES = frozenset({"team_page", "team_chat_page", "team_messages", "team_direct", "team_group_new", "team_send", "team_member_add",
                         "team_member_remove", "team_mute", "team_settings", "team_file"})
 SECTION_OF.update({name: "team" for name in TEAM_PAGES})
+# «Команда → Новости для панелей» (routes_panel_news, 2026-12-27): the office with the function «panel_news» (the views check it for a GET too,
+# never a point); what a point, a client or a driver opens and closes is one's own news only («self», the handler checks whose)
+SECTION_OF.update({name: "team" for name in ("team_news_page", "team_news_new", "team_news_card", "team_news_edit", "team_news_check", "team_news_save",
+                                              "team_news_bulk", "team_news_export", "team_news_report_export")})
+PANEL_NEWS_PAGES = frozenset({"panel_news_page", "panel_news_seen", "panel_news_close"})
+SECTION_OF.update({name: "self" for name in PANEL_NEWS_PAGES})
 # «Доставки» (routes_delivery, the owner 2026-12-17, the mockup 5): the office's runs under «Заказы» («смотреть» looks, «менять» puts the
 # orders on a run); the driver's own panel under «Панель водителя» (DRIVER_PAGES: his own rows only, the handler checks)
 SECTION_OF.update({name: "orders" for name in ("deliveries_page", "deliveries_assign", "deliveries_shift", "deliveries_remove", "deliveries_seen",
@@ -838,6 +844,7 @@ POINT_PAGES = frozenset({"orders_page", "order_card_page", "order_arrived_told",
                          "mypoint_notify_tasks",                       # its own switch of the sound of the office's tasks (2026-11-28)
                          "mypoint_notices", "mypoint_notice_task",     # «Сводки»: its week, return, the office's tasks (2026-11-25)
                          "whatsnew_page"}                              # «Что нового»: the point's items
+                        | PANEL_NEWS_PAGES                             # the news of the office for the panels (panel_news)
                         | TEAM_PAGES                                   # «Сообщения»: its own chats only (team_chat.is_member)
                         | MSGR_POINT_PAGES                             # the window «Офис»: its own dialog only (routes_messenger)
                         | POINT_SALE_PAGES)          # no catalog nor its suggestions: the point sells its own tyres (the owner 2026-10-31)
@@ -849,9 +856,9 @@ CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "a
                           "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",
                           "shop_export_file", "shop_orders_export",
                           "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo",
-                          "shop_company_page", "shop_point_switch", "shop_refer_page", "shop_look_page", "shop_look_save"}) | MSGR_CLIENT_PAGES          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
+                          "shop_company_page", "shop_point_switch", "shop_refer_page", "shop_look_page", "shop_look_save"}) | PANEL_NEWS_PAGES | MSGR_CLIENT_PAGES          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
 # the driver (the owner 2026-12-17): his own panel, his own password and «Что нового», nothing else
-DRIVER_PAGES = DRIVER_OWN_PAGES | frozenset({"account_password_page", "account_password", "tour_done", "tour_again", "whatsnew_page"})
+DRIVER_PAGES = DRIVER_OWN_PAGES | PANEL_NEWS_PAGES | frozenset({"account_password_page", "account_password", "tour_done", "tour_again", "whatsnew_page"})
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
 # a POST that only reads (an open «Чаты» page asks for fresh messages): «смотреть» is enough for the manager of a point
 VIEW_POSTS = frozenset({"chats_refresh"})

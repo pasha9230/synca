@@ -119,13 +119,17 @@ def _old_can_post(endpoint):
 TIKTAK_FORMS = ("tiktak_save", "tiktak_switch", "tiktak_copy", "tiktak_delete", "tiktak_bulk")   # 2026-12-25: function tiktak_edit, the partner too
 
 
+NEWS_FORMS = ("team_news_check", "team_news_save", "team_news_bulk")   # 2026-12-27: function panel_news, only the administrator by default
+NEWS_FILES = ("team_news_export", "team_news_report_export")            # «Выгрузить» of the same function
+
+
 def _old_functions(role):
     """The functions of «Роли и права» (functions.py, 2026-12-11) a built-in role had before they were switches: an action — «менять» of
     its section and the right of its forms; «Выгрузить» and a column — whoever sees the page; the owner — all."""
     from tires_sync import functions
     if role == "owner":
         return set(functions.BY_KEY)
-    return {f.key for f in functions.FUNCS if role in f.bases and (f.always or (f.of_right and _old_right(role, f.of_right))
+    return {f.key for f in functions.FUNCS if role in f.bases and f.key != "panel_news" and (f.always or (f.of_right and _old_right(role, f.of_right))
                                                                    or (not f.of_right and _old_level(role, f.section) >= users.EDIT
                                                                        and (f.right is None or _old_right(role, f.right))))}
 
@@ -185,6 +189,8 @@ def test_every_built_in_role_keeps_exactly_its_rights_on_every_page_and_every_fo
                     old = _outcome(_old_check_access)
                     if method == "POST" and rule.endpoint in TIKTAK_FORMS and common.current_user()["role"] == "partner":
                         old = 200                       # the owner 2026-12-25: the partner makes his own automations of «Тик-Так»
+                    if (rule.endpoint in NEWS_FORMS or rule.endpoint in NEWS_FILES) and common.current_user()["role"] != "owner" and old == 200:
+                        old = 403                       # «менять» of «Команда» is not enough to send a news
                 assert new == old, (login, as_point, method, rule.endpoint, new, old)
                 checked += 1
                 seen.add(rule.endpoint)
@@ -193,7 +199,8 @@ def test_every_built_in_role_keeps_exactly_its_rights_on_every_page_and_every_fo
             user = common.current_user()
             role = user["role"]
             for endpoint in list(common.SECTION_OF) + sorted(common.OPEN | common.AS_POINT_PAGES):
-                assert common.can_post(endpoint) == (_old_can_post(endpoint) or (endpoint in TIKTAK_FORMS and role == "partner")), (login, as_point, endpoint)
+                assert common.can_post(endpoint) == ((_old_can_post(endpoint) and (endpoint not in NEWS_FORMS or role == "owner"))
+                                                       or (endpoint in TIKTAK_FORMS and role == "partner")), (login, as_point, endpoint)
             for section in users.SECTIONS:
                 for need in ("view", "edit"):
                     old = _old_level(role, section) >= (users.EDIT if need == "edit" else users.VIEW)

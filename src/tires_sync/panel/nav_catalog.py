@@ -127,7 +127,7 @@ PLACES: Tuple[Place, ...] = (
     Place("act_merge", "action", "Объединить или разъединить заказы", "/orders", ORDER, "orders", _orders_edit,
           "объединить разъединить склеить заказы"),
     Place("act_bulk", "action", "Закрыть заказы разом", "/orders/bulk", "Заказы и доставка → Заказы → Ещё", "orders", _bulk,
-          "массово закрыть много заказов разом"),
+          "массово закрыть много заказов разом", ("Закрыть разом",)),
     Place("act_cleanup", "action", "Убрать пустые карточки", "/orders/cleanup", "Заказы и доставка → Заказы", "orders", _bulk,
           "пустые карточки очистить удалить пустые"),
     Place("act_km_mark", "action", "Отметить списание КМ", "/orders/km-mark", "Заказы и доставка → Заказы → Ещё", "orders", _km,
@@ -146,8 +146,8 @@ PLACES: Tuple[Place, ...] = (
           "заказы доска список воронка b2c b2b"),
     Place("orders_webmim", "page", "Сверка с WebMIM", "/orders/webmim", "Продажи → Заказы → Ещё", "orders", _orders,
           "сверка mim вебмим поставщик статусы"),
-    Place("orders_deleted", "page", "Удалённые", "/deleted", "Продажи → Заказы → Ещё", "orders", _orders,
-          "корзина удалённые восстановить"),
+    Place("orders_deleted", "page", "Удалённые заказы", "/deleted", "Продажи → Заказы → Ещё", "orders", _orders,
+          "корзина удалённые восстановить", ("Удалённые",)),
     Place("deliveries", "page", "Доставки", "/deliveries", "Продажи", "orders", lambda: _orders() and _role() != "point",
           "доставка водитель рейс отвезти машина"),
     Place("supplier_work", "page", "Работа с поставщиком", "/supplier", "Заказы и доставка", "orders",
@@ -177,7 +177,7 @@ PLACES: Tuple[Place, ...] = (
           "ссылка подборка поделиться отправить клиенту"),
     Place("tasks", "page", "Задачи", "/tasks", "Организация", "team", _orders, "задачи дела напоминания поручения"),
     Place("calendar", "page", "Календарь", "/calendar", "Организация", "team", _orders, "календарь сроки дни"),
-    Place("team", "page", "Команда", "/team", "Организация", "team", lambda: can("team"), "команда чат сотрудников группы"),
+    Place("team", "page", "Команда", "/team", "Организация", "team", lambda: can("team"), "команда чат сотрудников группы новости уведомление для панелей"),
     Place("alerts", "page", "Уведомления", "/alerts", "Колокольчик вверху", "team", lambda: can("alerts"),
           "уведомления тревоги колокольчик"),
     Place("km", "page", "Списание КМ", "/orders/km", SUPPLIER + " → Списание КМ", "orders", lambda: _orders() and _km(),
@@ -193,8 +193,8 @@ PLACES: Tuple[Place, ...] = (
           "фид авито объявления история выгрузки каналы", ("Фиды Авито",)),
     Place("our_points", "page", "Наши точки", "/connections/points", "Склад и точки", "stock", _yes,
           "точки адреса наши точки шиномонтаж", ("Точки выдачи",)),   # «выдачи» only in the former name: shown «было: …»
-    Place("oth", "page", "На ОТХ", "/oth", "Товар и фид", "stock", lambda: can("catalog"),
-          "отх ответственное хранение на точке возврат поставщику"),
+    Place("oth", "page", "Заказы на ОТХ", "/oth", "Товар и фид", "stock", lambda: can("catalog"),
+          "отх ответственное хранение на точке возврат поставщику", ("На ОТХ",)),
     Place("stock", "page", "Остатки по местам", "/stock", "Товар и фид", "stock", lambda: can("catalog"),
           "остатки склад где лежит в пути на водителе свой склад"),
     Place("own_below", "page", "Цена ниже закупки", "/catalog/own-below", "Товар и фид", "goods", lambda: can("catalog") and _purchase(),
@@ -255,7 +255,7 @@ SECTIONS: Tuple[Tuple[str, Tuple[Tuple[str, str, str, Tuple[str, ...]], ...]], .
                ("handovers", "", "hand", ()), ("shares", "", "send", ()), ("reviews", "", "sparkle", ()),
                ("b2b", "", "layers", ()), ("b2b_requests", "", "inbox", ()), ("b2b_referrals", "", "users", ()))),
     ("orders", (("orders", "", "clipboard", ()), ("deliveries", "", "send", ()),
-                ("orders_webmim", "", "refresh", ()), ("act_bulk", "Закрыть разом", "check-circle", ()),
+                ("orders_webmim", "", "refresh", ()), ("act_bulk", "", "check-circle", ()),
                 ("supplier_work", "", "send", ("/orders/km", "/orders/km-mark", "/supplier-mail", "/orders/templates/supplier")),
                 ("orders_deleted", "", "x-circle", ()))),
     ("goods", (("catalog", "", "tire", ("/draft", "/publish")), ("new", "", "sparkle", ()), ("mappings", "", "link", ("/pairs",)),
@@ -291,7 +291,7 @@ def _lit(path: str, pattern: str) -> int:
 def menu() -> List[dict]:
     """Once a request: the sections of the office's menu this person sees, [{key, title, links: [{key, title, href, icon, on}], on}];
     the item of this page lit — the longest address it falls under; on a page of «Настройки» none, or the ⚙ «Настройки раздела» of its
-    section (step 5, 2026-12-23: the last item of a section that has settings for the person; «Настройки (общие)» lights itself)."""
+    section (step 5, 2026-12-23: the last of the links of a section that has settings for the person, drawn in the row of its title; «Настройки (общие)» lights itself)."""
     cached = getattr(g, "_nav_menu", None)
     if cached is not None:
         return cached
@@ -318,7 +318,7 @@ def menu() -> List[dict]:
                 heading = None
             shown.append(item)
         if shown and settings_hub.of_section(section):          # the ⚙ of the section (step 5): its settings, last in the section
-            gear = {"key": "gear_" + section, "title": "Настройки раздела", "href": settings_hub.gear_href(section), "icon": "sliders",
+            gear = {"key": "gear_" + section, "title": "Настройки раздела", "href": settings_hub.gear_href(section), "icon": "gear",
                     "on": False, "gear": True}
             shown.append(gear)
             if gear_on == section:

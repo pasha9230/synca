@@ -354,6 +354,7 @@ ENTER_OK = {
     ("/my-point/messenger/send", "quick=*"): "the same messenger.js",
     ("/shop/messenger/send", "quick=*"): "the same messenger.js",
     ("/orders/bulk/tag", "mode=on"): "the tag typed is put: what Enter in the tag field means",
+    ("/team/news/bulk", "how=extend"): "«Продлить»: the only typed field of the form is its date",
     ("/tasks/bulk", "how=done"): "«Выполнено» of the ticked tasks: the page asks to confirm a bulk change",
     ("/settings/channels/avito-N/brands", "do=preview"): "«Проверить»: «было → станет» first, nothing saved",
     ("/settings/channels/site/brands", "do=preview"): "the same",

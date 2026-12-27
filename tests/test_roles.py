@@ -449,6 +449,7 @@ def test_the_forms_of_the_client_are_only_the_own_password():
                        "shop_export_file", "shop_orders_export",                              # «Выгрузить» of its own rows (GET only, 2026-12-10)
                        "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo",       # «Диски» of its catalog (b2b_wheels, 2026-12-17)
                        "shop_company_page", "shop_point_switch", "shop_refer_page", "shop_look_page", "shop_look_save",                            # «Мои точки» of a company owner, the point chosen (b2b_groups, 2026-12-25)
+                       "panel_news_page", "panel_news_seen", "panel_news_close",              # the news of the office: one's own (panel_news, 2026-12-27)
                        "whatsnew_page"}                                                       # «Что нового» (GET only; the owner 2026-11-02)
 
 

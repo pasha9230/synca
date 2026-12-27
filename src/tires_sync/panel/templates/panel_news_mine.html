@@ -1,0 +1,12 @@
+{# /panel-news: the news of the panel as a page — where the bell leads without a script, and from a page opened before the news came #}
+{% extends frame %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block body_class %}{% if current_user().role == "point" %}pt-ui pt-plain-page{% endif %}{% endblock %}
+{% block head %}{% if current_user().role == "point" %}<link rel="stylesheet" href="{{ url_for('static', filename='mypoint.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='point.css') }}">{% endif %}{% endblock %}
+{% block title %}Новости{% endblock %}
+{% block content %}
+<h1 class="pn-h1">Новости</h1>
+{% for n in mine.rows %}<section class="pn-card" id="n-{{ n.id }}" data-pn-shown="{{ n.id }}" data-round="{{ n.round }}">{% with attrs = false %}{% include "_panel_news_text.html" %}{% endwith %}<p class="pn-row-d">Действует по {{ n.date_to[8:10] }}.{{ n.date_to[5:7] }}.{{ n.date_to[:4] }}</p></section>
+{% else %}<p>Действующих новостей нет.</p>{% endfor %}
+{% if current_user().role == "point" %}{% with section="alerts" %}{% include "_point_nav.html" %}{% endwith %}{% endif %}
+{% endblock %}

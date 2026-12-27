@@ -22,8 +22,17 @@
   body.ofc .app.is-nav-open .sidebar{transform:none}
   body.ofc .app.is-collapsed .sidebar{padding-left:var(--s-3);padding-right:var(--s-3)}
   body.ofc .app.is-collapsed .sb-logo{flex-direction:row;font-size:var(--fs-xl);padding:0 var(--s-3) var(--s-5)}
-  body.ofc .app.is-collapsed .sb-label{font-size:var(--fs-xs);padding:var(--s-1) var(--s-3) var(--s-2);height:auto}
+  /* «только иконки» of the computer means nothing here: the names, the folding and the row of a section as in the full menu */
+  body.ofc .app.is-collapsed .sb-label{font-size:var(--fs-md);padding:var(--s-2) 0 var(--s-2) var(--s-3);height:auto}
   body.ofc .app.is-collapsed .sb-fold{display:flex}
+  html.nav-js body.ofc .app.is-collapsed .sb-all{display:inline-flex}
+  body.ofc .app.is-collapsed .sb-head{order:0}
+  body.ofc .app.is-collapsed .sidebar .sb-count{position:static;font-size:var(--fs-xs)}
+  body.ofc .app.is-collapsed .sb-group[data-sec]{padding:1px 0;border-top:0}
+  html.nav-js body.ofc .app.is-collapsed .sb-group.is-closed .sb-items{display:none!important}
+  body.ofc .app.is-collapsed .sb-link:not(.sb-gear){font-size:var(--fs-lg);gap:var(--s-3);justify-content:flex-start;padding:9px var(--s-3)}
+  body.ofc .sb-link.sb-gear,body.ofc .app.is-collapsed .sb-link.sb-gear{width:44px;height:44px;padding:0}
+  body.ofc .sb-fold,body.ofc .sb-all{min-height:44px}
   body.ofc .sb-toggle{display:none}
   body.ofc .app.is-nav-open .mnav-shade{display:block;position:fixed;inset:0;z-index:59;background:var(--overlay)}
   /* the top strip: the menu, «Работать как точка», the bell; it stays on top while the page scrolls */
@@ -69,7 +78,7 @@
   body.ofc h1{font-size:var(--fs-2xl)}
   /* the menu by a finger */
   body.ofc .sb-link{min-height:44px;font-size:16px}
-  body.ofc .sb-fold{min-height:44px}
+  body.ofc .app .sb-fold .sb-label{font-size:16px}
   body.ofc .sb-foot .icon-btn{width:44px;height:44px}
   body.ofc .as-point summary{min-height:44px;display:inline-flex;align-items:center}
   body.ofc .as-point-item{min-height:44px}

@@ -258,7 +258,10 @@ def register(app):
                           "more": shown["more"], "at": short_dt(r["at"]), "href": shown["href"]})
         from .routes_messenger import bell_items                                   # the unread messages of «Чаты → Точки / Клиенты B2B»
         talk = bell_items(conn)
-        return jsonify({"count": len(all_rows) + len(talk), "red": any(r["level"] == "red" for r in all_rows), "items": talk + items})
+        from . import routes_panel_news                                            # the news of the office: the closed ones stay listed, uncounted
+        news = routes_panel_news.bell_items()
+        return jsonify({"count": len(all_rows) + len(talk) + routes_panel_news.mine()["fresh"], "red": any(r["level"] == "red" for r in all_rows),
+                        "items": news + talk + items})
 
     def _handoff_event(conn, event_id) -> dict:
         row = conn.execute("SELECT id, order_id, kind, text FROM order_event WHERE id = ?", (event_id,)).fetchone()

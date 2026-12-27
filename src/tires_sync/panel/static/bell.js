@@ -29,6 +29,7 @@
     data.items.forEach(function (it) {
       var a = el("a", "bell-row");
       a.href = it.href || "/orders/" + encodeURIComponent(it.order_id);
+      if (it.news) a.setAttribute("data-news-open", it.news);                  // the news of the office: opened over the page (panel_news.js)
       a.appendChild(el("span", "bell-dot bell-dot--" + (["red", "yellow"].indexOf(it.level) >= 0 ? it.level : "green")));
       var body = el("div", "bell-body");
       body.appendChild(el("div", "bell-title", it.title || ("Заказ №" + it.order_id)));

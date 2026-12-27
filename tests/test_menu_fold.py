@@ -21,7 +21,7 @@ def page(tmp_path, url, client=None):
 
 
 def section_tags(html):
-    return {m.group(1): m.group(0) for m in re.finditer(r'<nav class="sb-group" data-sec="(\w+)"[^>]*>', html)}
+    return {m.group(1): m.group(0) for m in re.finditer(r'<nav class="sb-group(?: is-closed)?" data-sec="(\w+)"[^>]*>', html)}
 
 
 def test_every_section_has_a_fold_button_tied_to_its_links(tmp_path):

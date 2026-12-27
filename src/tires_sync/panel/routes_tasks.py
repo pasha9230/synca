@@ -164,7 +164,7 @@ def register(app) -> None:
         items += feed_office(conn, who)                                                  # + the points and the B2B clients (2026-12-17)
         from . import nav_hot
         items += nav_hot.feed_items(conn, who)                                           # + the clients handed over (2026-12-24)
-        return jsonify({"who": who, "items": items, "team": unread_total(), "hot": nav_hot.counts(), "hot_sec": nav_hot.sections(),
+        return jsonify({"who": who, "items": items, "team": unread_total(), "hot": nav_hot.counts(), "hot_sec": nav_hot.sections(), "live": nav_hot.live(),
                         "sound": office_notify.hot_sound(conn, who)})
 
     @app.route("/tasks")

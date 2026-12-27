@@ -1,0 +1,37 @@
+{# a news: the words, the days, whom (panel_news.tree). Its button leads to «Проверьте» (panel_news_check.html): nothing is sent from here #}
+{% extends "base.html" %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block title %}{{ "Изменить новость" if news_id else "Новая новость" }} · Tires Sync{% endblock %}
+{% block head %}{% include "_panel_news_head.html" %}{% endblock %}
+{% macro err(name) %}{% if bad == name %}<span class="text-err small" role="alert">{{ error }}</span>{% endif %}{% endmacro %}
+{% macro person(p) %}<label class="pn-pick-one" data-pick-row="{{ (p.name ~ " " ~ p.place ~ " " ~ p.company)|lower }}"><input type="checkbox" class="chk-sq" name="to" value="login:{{ p.login }}" data-pick-one{% if "login:" ~ p.login in to %} checked{% endif %}> <span>{{ p.name }}{% if p.place %} <span class="muted small">{{ p.place }}</span>{% endif %}</span></label>{% endmacro %}
+{% block content %}
+<header class="page-head"><div><a class="small" href="{{ "/team/news/%d"|format(news_id) if news_id else "/team/news" }}">&lsaquo; {{ "К новости" if news_id else "Новости для панелей" }}</a><h1>{{ "Изменить новость" if news_id else "Новая новость" }}</h1></div></header>
+{% if error %}<div class="flash flash--err" role="alert"><div class="flash-text">{{ error }}</div></div>{% endif %}
+<form method="post" action="/team/news/check" class="pn-form" data-news-form><input type="hidden" name="csrf" value="{{ csrf_token() }}">{% if news_id %}<input type="hidden" name="news_id" value="{{ news_id }}"><input type="hidden" name="ver" value="{{ v.ver or "" }}">{% endif %}
+<section class="card"><div class="card-body stack" style="gap:var(--s-3)">
+<label class="field"><span class="label">Заголовок</span><input class="input" name="title" maxlength="{{ pn.TITLE_MAX }}" value="{{ v.title }}" required>{{ err("title") }}</label>
+<label class="field"><span class="label">Подзаголовок <span class="muted">— необязательно</span></span><input class="input" name="subtitle" maxlength="{{ pn.SUBTITLE_MAX }}" value="{{ v.subtitle }}">{{ err("subtitle") }}</label>
+<label class="field"><span class="label">Текст <span class="muted">— необязательно, до {{ pn.BODY_MAX }} символов</span></span><textarea class="input" name="body" rows="7" maxlength="{{ pn.BODY_MAX }}">
+{{ v.body }}</textarea>{{ err("body") }}</label>
+<div class="pn-days"><label class="field"><span class="label">Показывать с</span><input class="input" type="date" name="date_from" value="{{ v.date_from }}" required>{{ err("date_from") }}</label>
+<label class="field"><span class="label">по (включительно)</span><input class="input" type="date" name="date_to" value="{{ v.date_to }}" required>{{ err("date_to") }}</label></div>
+{% if news_id %}<label class="pn-again"><input type="checkbox" class="chk-sq" name="again" value="1"{% if v.again == "1" %} checked{% endif %}> <span>Показать снова всем<span class="muted small"> — и тем, кто уже закрыл. Без галочки закрывшие увидят правку только в колокольчике</span></span></label>{% endif %}
+</div></section>
+<section class="card" data-pick><div class="card-head"><h3>Кому</h3><span class="sub">Группа целиком — новость увидят и те, кто появится в ней позже. Выключенных и удалённых здесь нет.</span></div>
+<div class="card-body stack" style="gap:var(--s-3)">{{ err("to") }}
+{% if total %}<label class="pn-pick-all"><input type="checkbox" class="chk-sq" name="to" value="all" data-pick-all{% if "all" in to %} checked{% endif %}> <b>Все панели</b> <span class="muted small">{{ total }}</span></label>
+<label class="field pn-find" data-pick-find hidden><span class="sr-only">Поиск получателя</span><input class="input" type="search" placeholder="Найти по имени, точке или компании" autocomplete="off" data-pick-q></label>
+{% for g in groups %}<fieldset class="pn-group" data-pick-group><legend><label class="pn-pick-head"><input type="checkbox" class="chk-sq" name="to" value="{{ g.key }}" data-pick-whole{% if g.key in to %} checked{% endif %}> <b>{{ g.title }}</b> <span class="muted small">вся группа, {{ g.count }}</span></label></legend>
+<button type="button" class="btn btn--link btn--sm" data-pick-found hidden>Отметить каждого по отдельности</button>
+{% for c in g.companies %}<div class="pn-company" data-pick-company="{{ c.name|lower }}"><label class="pn-pick-head"><input type="checkbox" class="chk-sq" name="to" value="company:{{ c.id }}" data-pick-whole{% if "company:%d"|format(c.id) in to %} checked{% endif %}> <span>Компания «{{ c.name }}» <span class="muted small">все её точки и люди, {{ c.people|length }}</span></span></label>
+<div class="pn-people">{% for p in c.people %}{{ person(p) }}{% endfor %}</div></div>{% endfor %}
+{% if g.people %}<div class="pn-people">{% for p in g.people %}{{ person(p) }}{% endfor %}</div>{% endif %}</fieldset>{% endfor %}
+{% if away %}<fieldset class="pn-group" data-pick-away><legend class="small muted">Выбраны раньше, сейчас там никого или вход выключен</legend>{% for a in away %}<label class="pn-pick-one"><input type="checkbox" class="chk-sq" name="to" value="{{ a.value }}" checked> <span>{{ a.name }}</span></label>{% endfor %}<p class="small muted" style="margin:0">Увидят новость, когда снова появятся.</p></fieldset>{% endif %}
+<p class="muted" data-pick-none hidden>Никого не нашлось.</p>
+{% else %}<p class="muted" style="margin:0">Получателей пока нет: ни точек, ни клиентов, ни водителей с входом в панель.</p>{% endif %}
+</div></section>
+<div class="pn-send card"><span data-pick-count hidden>Получат: <b data-pick-n>0</b></span><button class="btn btn--primary">Проверить и {{ "сохранить" if news_id else "отправить" }}</button></div>
+</form>
+<script src="{{ url_for('static', filename='panel_news_form.js') }}" defer></script>
+{% endblock %}

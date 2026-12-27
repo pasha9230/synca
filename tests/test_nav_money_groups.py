@@ -39,7 +39,7 @@ def as_role(app, login_name, role):
 
 def money(html):
     side = html[html.index('<aside class="sidebar"'):html.index("</aside>")]
-    return re.search(r'<nav class="sb-group" data-sec="money".*?</nav>', side, re.S).group(0)
+    return re.search(r'<nav class="sb-group(?: is-closed)?" data-sec="money".*?</nav>', side, re.S).group(0)
 
 
 def test_two_groups_money_then_reports(app):

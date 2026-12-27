@@ -455,6 +455,12 @@ def _q(value) -> str:
     return "?" if value in (None, "") else str(value)
 
 
+def _ru_day(value) -> str:
+    """«2026-12-27» → «27.12.2026»; «?» when it is not there."""
+    day = str(value or "")
+    return "%s.%s.%s" % (day[8:10], day[5:7], day[:4]) if len(day) == 10 else "?"
+
+
 def _count(value) -> str:
     """How many: a number as it is, a list or a dict by its length (a record keeps the codes, the journal names how many)."""
     if isinstance(value, bool):
@@ -807,6 +813,14 @@ _MORE_TEXTS = {
                                                                     "подтверждён" if d.get("on") else "— подтверждение снято"),
     "b2b_cash_received": lambda d: "Клиент %s: получены наличные за выдачу %s ₽ (%s)" % (_q(d.get("login")), _q(d.get("amount")), _q(d.get("day"))),
     "b2b_cash_undone": lambda d: "Клиент %s: отменено «Получено» %s ₽ (%s)" % (_q(d.get("login")), _q(d.get("amount")), _q(d.get("day"))),
+    "panel_news_sent": lambda d: "Новость для панелей %s отправлена: %s (%s чел.), %s — %s" % (_q(d.get("title")), d.get("whom") or "—", d.get("people", 0),
+                                                                                              _ru_day(d.get("from")), _ru_day(d.get("to"))),
+    "panel_news_saved": lambda d: "Новость для панелей %s изменена: %s%s" % (_q(d.get("title")), ", ".join(d.get("changed") or []) or "без правок",
+                                                                            "; показана снова всем" if d.get("again") else ""),
+    "panel_news_stopped": lambda d: "Новость для панелей %s снята" % _q(d.get("title")),
+    "panel_news_resumed": lambda d: "Новость для панелей %s снова показывается" % _q(d.get("title")),
+    "panel_news_extended": lambda d: "Новость для панелей %s продлена: по %s (было по %s)" % (_q(d.get("title")), _ru_day(d.get("to")), _ru_day(d.get("was"))),
+    "panel_news_deleted": lambda d: "Новость для панелей %s удалена" % _q(d.get("title")),
     "b2b_company_created": lambda d: "Компания %s создана" % _q(d.get("name")),
     "b2b_company_saved": lambda d: "Компания %s изменена: %s" % (_q(d.get("name")), "; ".join("%s: %s → %s" % (k, _q(v[0]) if v[0] else "—", _q(v[1]) if v[1] else "—")
                                                                                for k, v in (d.get("changes") or {}).items())),

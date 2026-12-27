@@ -1,0 +1,21 @@
+{# one news for the office: what it says, till when, who saw it and who closed it #}
+{% extends "base.html" %}
+{% from "_export.html" import export_button %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block title %}{{ n.title }} · Новости для панелей{% endblock %}
+{% block head %}{% include "_panel_news_head.html" %}{% endblock %}
+{% macro act(how, label, ask="", cls="btn--secondary") %}<form method="post" action="/team/news/bulk" class="inline" data-once{% if ask %} data-confirm="{{ ask }}" data-confirm-title="{{ label }} новость?" data-confirm-ok="{{ label }}"{% if how == "delete" %} data-confirm-danger{% endif %}{% endif %}><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="ids" value="{{ n.id }}"><input type="hidden" name="card" value="{{ n.id }}"><input type="hidden" name="how" value="{{ how }}">{{ caller() if caller }}<button class="btn {{ cls }} btn--sm">{{ label }}</button></form>{% endmacro %}
+{% block content %}
+<header class="page-head"><div><a class="small" href="/team/news?tab={{ "past" if status in ("past", "stopped") else status }}">&lsaquo; Новости для панелей</a><h1>{{ n.title }}</h1><p class="sub">{{ words[status] }} · {{ n.date_from|day }} — {{ n.date_to|day }} · {{ whom }}</p></div>
+<div class="actions" style="gap:var(--s-2)">{{ export_button(xport) }}<a class="btn btn--primary" href="/team/news/{{ n.id }}/edit">Изменить</a></div></header>
+<section class="card"><div class="card-body stack" style="gap:var(--s-3)"><div class="pn-plain">{% with attrs = false %}{% include "_panel_news_text.html" %}{% endwith %}</div>
+<div class="pn-acts">{% call act("extend", "Продлить") %}<label class="pn-extend">до <input class="input input--sm" type="date" name="date_to" min="{{ today }}" value="{{ n.date_to }}" required></label> {% endcall %}
+{% if status == "stopped" %}{{ act("resume", "Вернуть") }}{% elif status != "past" %}{{ act("stop", "Снять", "Новость сразу исчезнет с панелей и из колокольчика. Вернуть можно здесь же.") }}{% endif %}
+<a class="btn btn--secondary btn--sm" href="/team/news/new?copy={{ n.id }}">Повторить</a>{{ act("delete", "Удалить", "Новость исчезнет с панелей и из списка вместе с отчётом.", "btn--danger") }}</div>
+<p class="small muted" style="margin:0">Отправлена {{ n.created_at|dt }}, {{ by }}{% if n.updated_at %}; изменена {{ n.updated_at|dt }}, {{ upd }}{% endif %}. Получатели автора не видят.</p></div></section>
+<section class="card" data-news-report><div class="card-head"><h3>Кто увидел</h3></div>
+<div class="card-body stack" style="gap:var(--s-2)"><nav class="tabs2 pn-tabs" aria-label="Отбор"><a href="/team/news/{{ n.id }}"{% if not flt %} class="is-active"{% endif %}>Все {{ total }}</a>{% for k, name in seen_words.items() %}<a href="/team/news/{{ n.id }}?s={{ k }}"{% if flt == k %} class="is-active"{% endif %} data-seen-count="{{ k }}">{{ name|capitalize }} {{ counts[k] }}</a>{% endfor %}</nav>
+{% if rows %}<div class="table-x"><table class="table pn-report"><thead><tr><th>Кто</th><th>Увидел</th><th>Закрыл</th></tr></thead><tbody>{% for r in rows %}<tr data-report="{{ r.state }}"><td class="pn-who"><b>{{ r.name }}</b>{% if r.where %}<div class="small muted">{{ r.where }}</div>{% endif %}{% if r.gone %}<div class="small muted">уже не получатель</div>{% endif %}</td>
+<td data-l="Увидел">{% if r.seen_at %}{{ r.seen_at|dt }}{% else %}<span class="muted">—{% if r.before %} (до повторного показа: {{ r.before|dt }}){% endif %}</span>{% endif %}</td><td data-l="Закрыл">{% if r.closed_at %}{{ r.closed_at|dt }}{% else %}<span class="muted">—</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="muted" style="margin:0">Таких нет.</p>{% endif %}</div></section>
+{% endblock %}

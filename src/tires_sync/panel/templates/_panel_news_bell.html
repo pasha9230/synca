@@ -1,0 +1,5 @@
+{# the bell of a B2B client and of a driver (they have no other): drawn only while there is news; works without a script #}
+{% set pn_mine = panel_news_mine() %}{% if pn_mine.rows %}
+<details class="pn-bell" data-pn-bell><summary aria-label="Новости: {{ pn_mine.rows|length }}{% if pn_mine.fresh %}, новых {{ pn_mine.fresh }}{% endif %}" title="Новости"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><b data-pn-count{% if not pn_mine.fresh %} hidden{% endif %}>{{ pn_mine.fresh }}</b></summary>
+<div class="pn-bell-list"><strong>Новости</strong>{% for n in pn_mine.rows %}{% include "_panel_news_row.html" %}{% endfor %}</div></details>
+{% endif %}

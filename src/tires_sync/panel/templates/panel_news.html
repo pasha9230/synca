@@ -1,0 +1,23 @@
+{# «Команда → Новости для панелей» (routes_panel_news): the list by tabs, the ticks with their actions, «Выгрузить» top right #}
+{% extends "base.html" %}
+{% from "_bulk.html" import bar, tick %}{% from "_export.html" import export_button %}
+{% block viewport %}width=device-width, initial-scale=1{% endblock %}
+{% block title %}Новости для панелей · Tires Sync{% endblock %}
+{% block head %}{% include "_panel_news_head.html" %}{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Команда</h1><p class="sub">Новость появится у точек, B2B-клиентов или водителей, когда они откроют панель. Прочитали и закрыли — остаётся в колокольчике до конца срока.</p></div>
+<div class="actions" style="gap:var(--s-2)">{{ export_button(xport) }}<a class="btn btn--primary" href="/team/news/new" data-news-new>+ Новость</a></div></header>
+{% set team_tab = "news" %}{% include "_team_tabs.html" %}
+<nav class="tabs2 pn-tabs" aria-label="Какие новости">{% for k, name in tabs.items() %}<a href="/team/news?tab={{ k }}"{% if tab == k %} class="is-active" aria-current="page"{% endif %}>{{ name }} {{ counts[k] }}</a>{% endfor %}</nav>
+{% if rows %}
+{% set gone = {"how": "delete", "label": "Удалить", "cls": "btn--danger", "confirm": "Удалить отмеченные новости? Они исчезнут с панелей и из этого списка."} %}
+{% set stop = {"how": "stop", "label": "Снять", "confirm": "Снять отмеченные новости? Они сразу исчезнут с панелей; вернуть можно в «Прошедших»."} %}
+{{ bar("news-bulk", "/team/news/bulk", [{"how": "extend", "label": "Продлить"}, {"how": "resume", "label": "Вернуть снятые"}, gone] if tab == "past" else [{"how": "extend", "label": "Продлить"}, stop, gone], "", total=rows|length, fields={"tab": tab}) }}
+<label class="pn-extend pn-extend--bulk">Продлить до <input class="input input--sm" type="date" name="date_to" form="news-bulk" min="{{ today }}"></label>
+<section class="card" data-news-list>{% for r in rows %}<div class="pn-line" data-news-row="{{ r.id }}">{{ tick("news-bulk", r.id) }}
+<div class="pn-line-main"><a class="pn-line-t" href="/team/news/{{ r.id }}">{{ r.title }}</a>{% if r.subtitle %}<div class="small muted">{{ r.subtitle }}</div>{% endif %}
+<div class="small">{% if r.tab == "past" %}<span class="badge badge--neutral">{{ status[r.status] }}</span> {% endif %}{{ r.date_from|day }} — {{ r.date_to|day }} · {{ r.to }}</div></div>
+<div class="pn-line-n small"><b>{{ r.seen }}</b> из {{ r.total }} увидели<span class="muted">закрыли {{ r.closed }}</span></div>
+<div class="pn-line-acts"><a class="btn btn--secondary btn--sm" href="/team/news/{{ r.id }}/edit">Изменить</a><a class="btn btn--secondary btn--sm" href="/team/news/new?copy={{ r.id }}">Повторить</a></div></div>{% endfor %}</section>
+{% else %}<section class="card"><div class="card-body"><p class="muted" style="margin:0">{{ {"active": "Сейчас на панелях новостей нет.", "planned": "Запланированных новостей нет.", "past": "Прошедших новостей нет."}[tab] }}</p></div></section>{% endif %}
+{% endblock %}
