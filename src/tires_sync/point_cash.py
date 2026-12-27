@@ -2,9 +2,9 @@
 comment optional). It is a payment to the point at once: a row of point_paid (item «cash:<id>», the day the point typed, so the DDS reads it
 as every payment to a point — finance_ledger.point_payments — on that day) and «К выплате» (point_payouts.balance) falls by the sum.
 
-The limit: no more than «К выплате» + the threshold of the office's settings (OVER_KEY, 3 000 ₽ by default). Taken more than owed, the
-balance goes below 0 — «Долг точки», covered by the next accruals (the fee, the bonuses, the KPI): the balance is the sum of everything
-owed and paid, so a new accrual simply lifts it.
+The limit: no more than «К выплате» (the owner 2026-12-27; before, «К выплате» + a threshold of 3 000 ₽ — the setting OVER_KEY is no
+longer read). A debt of the point made before (the balance below 0) is still covered by the next accruals (the fee, the bonuses, the KPI):
+the balance is the sum of everything owed and paid, so a new accrual simply lifts it; while it is below 0 nothing can be taken.
 
 The office («Выплаты точкам → Снятия с кассы», owner/partner) sees the feed, marks «Подтверждено офисом» (a mark only, no money) or cancels
 one with a reason (kept, marked; its payment row is cancelled). A withdrawal already netted by «Рассчитан» / «Закрыть расчёт» is cancelled
@@ -18,9 +18,8 @@ from typing import Dict, Iterable, List, Optional
 from . import form_once, point_payouts, store
 from .point_payouts import PayoutError, _money, ru_day
 
-OVER_KEY = "point_cash_over"           # app_state: how far below 0 a point may go («К выплате» + this), ₽
-OVER_DEFAULT = 3000.0
-OVER_MAX = 1000000.0
+OVER_KEY = "point_cash_over"           # app_state of before (how far below 0 a point might go): no longer read (2026-12-27)
+OVER = 0.0                             # «не больше «К выплате»» (the owner 2026-12-27)
 AMOUNT_MAX = 1000000.0
 COMMENT_MAX = 300
 STATES = {"all": "Все", "wait": "Ждут подтверждения", "ok": "Подтверждено офисом", "off": "Отменённые"}
@@ -28,32 +27,10 @@ FIELDS = ("id", "point_id", "day", "amount", "comment", "at", "author", "paid_id
           "cancelled_by", "cancel_reason")
 
 
-def over_limit(conn) -> float:
-    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (OVER_KEY,)).fetchone()
-    try:
-        return round(float(row[0]), 2) if row else OVER_DEFAULT
-    except (TypeError, ValueError):
-        return OVER_DEFAULT
-
-
-def set_over_limit(conn, value, now: str, author: str) -> bool:
-    """The threshold (the owner's setting); audited. True if it changed."""
-    value = round(float(value), 2)
-    if value != value or not 0 <= value <= OVER_MAX:
-        raise PayoutError("Порог: от 0 до 1 000 000 ₽.")
-    was = over_limit(conn)
-    if value == was:
-        return False
-    conn.execute("INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)", (OVER_KEY, repr(value)))
-    store.write_audit(conn, now, author, "point_cash_over", {"from": was, "to": value})
-    return True
-
-
 def room(conn, point_id: int, today: str, report: Optional[dict] = None) -> dict:
-    """{total («К выплате» now, below 0 — the debt), limit, available (the most the point may take now, ≥ 0)}."""
+    """{total («К выплате» now, below 0 — the debt), available (the most the point may take now: «К выплате», ≥ 0)}."""
     total = point_payouts.balance(conn, point_id, today, report)["total"]
-    limit = over_limit(conn)
-    return {"total": total, "limit": limit, "available": max(0.0, round(total + limit, 2))}
+    return {"total": total, "available": max(0.0, round(total + OVER, 2))}
 
 
 def _check_day(conn, point_id: int, day, today: str, what: str) -> str:
@@ -98,11 +75,11 @@ def add(conn, point_id: int, day, amount, comment, now: str, author: str, today:
         form_once.take(conn, once, now)                  # a double press of the same withdrawal: the key of the form
         got = room(conn, int(point_id), today)
         if amount > got["available"]:
+            if got["total"] < 0:
+                raise PayoutError("Снять нельзя: долг точки %s, он погасится следующими начислениями." % _money(-got["total"]))
             if got["available"] <= 0:
-                raise PayoutError("Снять нельзя: долг точки уже %s, больше %s в долг снимать нельзя. Долг погасится начислениями." % (
-                    _money(-got["total"]), _money(got["limit"])))
-            raise PayoutError("Можно снять не больше %s: к выплате %s и ещё до %s в долг." % (
-                _money(got["available"]), _money(got["total"]), _money(got["limit"])))
+                raise PayoutError("Снять нельзя: к выплате 0 ₽.")
+            raise PayoutError("Можно снять не больше %s — это вся сумма «К выплате»." % _money(got["available"]))
         cash_id = conn.execute("INSERT INTO point_cash (point_id, day, amount, comment, at, author) VALUES (?,?,?,?,?,?)",
                                (int(point_id), day, amount, comment, now, author)).lastrowid
         paid_id = conn.execute("INSERT INTO point_paid (point_id, item, amount, day, paid_at, author) VALUES (?,?,?,?,?,?)",

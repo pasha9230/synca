@@ -406,7 +406,7 @@ KEEP = {
         "/orders/N/intercity": "carrier city enabled track", "/orders/N/save": "client_name client_phone deal_kind point_id responsible",
         "/orders/km/mail": "mail_body mail_subject",
         "/orders/km/settings": "answer_days mail_auto remind_answer remind_unsent send_file unsent_days",
-        "/orders/report/rates": "cash_over handoff_fee kpi_orders kpi_tyres on oth_sale_fee",
+        "/orders/report/rates": "handoff_fee kpi_orders kpi_tyres on oth_sale_fee",
         "/orders/settings/duty": "day0 day1 day2 day3 day4 day5", "/orders/settings/receipt": "address person position seller",
         "/orders/settings/reserve-words": "extend refuse took", "/orders/settings/responsible": "responsible",
         "/orders/settings/return-task": "days", "/orders/settings/stage/N/update": "hint limit_hours name on_board",
