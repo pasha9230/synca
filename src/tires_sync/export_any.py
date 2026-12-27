@@ -96,6 +96,14 @@ def _number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def safe_text(text: str) -> str:
+    """A text of a person never becomes a formula in a spreadsheet: «'» in front of one that starts as a formula does; a phone or a number
+    with its sign («+7 900…», «-5») stays as it is."""
+    if text[:1] in ("=", "@", "\t", "\r") or (text[:1] in ("+", "-") and not NUMBERISH.match(text)):
+        return "'" + text
+    return text
+
+
 def _csv_cell(value) -> str:
     if value is None:
         return ""
@@ -105,10 +113,7 @@ def _csv_cell(value) -> str:
         return ("%.2f" % value).rstrip("0").rstrip(".").replace(".", ",") if value != int(value) else str(int(value))
     if isinstance(value, int):
         return str(value)
-    text = _text(value)
-    if text[:1] in ("=", "@", "\t", "\r") or (text[:1] in ("+", "-") and not NUMBERISH.match(text)):
-        text = "'" + text                                                # never a formula when Excel opens the file
-    return text
+    return safe_text(_text(value))                                       # never a formula when Excel opens the file
 
 
 def _total_row(fields: Sequence[Field], total: Optional[dict]) -> Optional[list]:

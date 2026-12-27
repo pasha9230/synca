@@ -10,7 +10,8 @@ POST /answers?callback_id=<id> {"notification"}; POST /subscriptions {"url", "up
 (the webhook; Max sends the secret in the header X-Max-Bot-Api-Secret); GET /me. An update: {"update_type": "message_created",
 "timestamp", "message": {"sender": {"user_id", "name", "username"}, "recipient": {"chat_id", "chat_type", "user_id"}, "body": {"mid",
 "text", "attachments": [{"type": "contact", "payload": {"vcf_info", "max_info"}}]}}} or {"update_type": "message_callback",
-"callback": {"callback_id", "payload", "user"}, "message": {...}}; «bot_started» — the buyer pressed «Начать». Only the dialogs
+"callback": {"callback_id", "payload", "user"}, "message": {...}}; «bot_started» {"chat_id", "user", "payload"} — the buyer pressed
+«Начать», "payload" — the mark of the link max.ru/<бот>?start=<метка> (read as «/start <метка>»: size-…, kanal, partner). Only the dialogs
 (chat_type «dialog») are read; the bot answers a buyer by his user_id.
 
 What the owner needs: a bot of Max is made only by a verified organization, ИП or самозанятый on the platform «MAX для партнёров», after
@@ -189,7 +190,8 @@ def event_of(update: dict) -> Optional[Tuple[str, dict, str]]:
         user = update.get("user") or {}
         if not user.get("user_id"):
             return None
-        return str(user["user_id"]), dict(_person(user), text="/start"), ""
+        mark = str(update.get("payload") or "").strip()[:128]      # the deep link max.ru/<бот>?start=<метка> (BotStartedUpdate.payload)
+        return str(user["user_id"]), dict(_person(user), text=("/start " + mark) if mark else "/start"), ""
     if kind != "message_created":
         return None
     msg = update.get("message") or {}
@@ -289,13 +291,16 @@ def turn_off(conn, box, now: str, author: str, http: Transport = urllib_transpor
             pass
 
 
-def take(conn, update: dict, now: str, load: bot.Loader, send_fn: bot.Sender, answer=None) -> int:
+def take(conn, update: dict, now: str, load: bot.Loader, send_fn: bot.Sender, answer=None, dedupe: bool = True, before_send=None) -> int:
+    """dedupe=False: the repeats are already kept off by bot_inbox (the webhook)."""
     uid = update_id(update)
     found = event_of(update)
-    if found is None or (uid and bot.seen(conn, "max", uid, now)):
+    if found is None or (dedupe and uid and bot.seen(conn, "max", uid, now)):
         return 0
     user_id, event, callback_id = found
     if answer and callback_id:
         answer(callback_id)
     d, outs = bot.handle(conn, "max", user_id, event, now, load)
+    if before_send is not None:                         # bot_inbox: the answers kept before the first is sent (a restart sends the rest)
+        send_fn = before_send(d, outs, send_fn)
     return bot.deliver(conn, d, outs, send_fn, now)

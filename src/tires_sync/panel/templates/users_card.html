@@ -86,7 +86,7 @@
 {% else %}<li class="muted">Открытых сессий с отметкой нет.</li>{% endfor %}</ul>
 {% if can_post("users_sessions_end") %}<form method="post" action="/users/{{ u.login }}/sessions/end"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ here }}"><button class="btn btn--danger-outline">Завершить все сессии</button></form>
 <p class="small muted">«Завершить все» закрывает и входы, сделанные до появления журнала сессий.</p>{% endif %}</section>
-<section class="card card-body"><h2>Входы</h2>
+<section class="card card-body"><h2>Входы</h2><p class="small muted" style="margin:0">Хранятся {{ log_days }} дней; последний удачный вход — всегда.</p>
 <ul class="uh-log">{% for l in logins %}<li><time>{{ l.at|dt_utc }}</time> {% if l.ok %}{{ l.device or "вход" }}{% else %}<b class="text-err">Неверный пароль</b>{% if l.device %} · {{ l.device }}{% endif %}{% endif %}{% if l.ip %} · {{ l.ip }}{% endif %}</li>{% else %}<li class="muted">Входов ещё не было (журнал входов ведётся с 17.12.2026).</li>{% endfor %}</ul>
 <p class="small muted">Часть адреса скрыта. Город не показываем: для него нужен внешний сервис.</p></section>
 </div>

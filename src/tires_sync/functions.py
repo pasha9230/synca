@@ -47,9 +47,9 @@ def _export(key, group, what, bases=OFFICE_BASES):
 
 
 FUNCS = (
-    Fn("see_purchase", "Деньги", "Видеть закупку (цена и сумма MIM, закупка в карточке, каталоге, ценах)", of_right="money"),
-    Fn("see_profit", "Деньги", "Видеть прибыль и наценку (список заказов, карточка, файлы)", of_right="money"),
-    Fn("see_bonus", "Деньги", "Видеть бонус + ЕЖ поставщика и «Доходность по условиям»", of_right="money"),
+    Fn("see_purchase", "Деньги", "Видеть закупку (цена и сумма MIM) — во всех разделах, отчётах и выгрузках", of_right="money"),
+    Fn("see_profit", "Деньги", "Видеть прибыль, наценку и доли — во всех разделах, отчётах и выгрузках", of_right="money"),
+    Fn("see_bonus", "Деньги", "Видеть бонус + ЕЖ поставщика и «Доходность по условиям» — во всех разделах, отчётах и выгрузках", of_right="money"),
     Fn("km_mark", "Заказы", "Списание КМ: «Отметить списание КМ», убрать из очереди, снять отметку", "orders", "supplier", _KM_MARK),
     Fn("km_files", "Заказы", "Списание КМ: файлы на списание, ответ MIM, расписание, письма", "orders", "supplier", _KM_FILES),
     Fn("km_bonus", "Заказы", "Списание КМ: видеть «Ожидаемый бонус ₽» (на странице и в «Выгрузить»)", always=True),
@@ -96,7 +96,8 @@ EXPORT_ENDPOINT: Dict[str, str] = {
     "catalog_export_file": "export_catalog", "export_mappings": "export_catalog", "prices_export_page": "export_prices",
     "catalog_own_below_export": "export_prices", "stock_export_file": "export_stock", "clients_export_file": "export_clients",
     "b2b_export_file": "export_b2b", "b2b_waiting_export": "export_b2b", "finance_ledger_export": "export_finance",
-    "finance_dds_export": "export_finance", "finance_split_export": "export_finance", "economics_sales_export": "export_finance",
+    "finance_dds_export": "export_finance", "finance_split_export": "export_finance", "finance_split_act": "export_finance", "finance_report_act": "export_finance",
+    "finance_report_saved_act": "export_finance", "economics_sales_export": "export_finance",
     "orders_report_export": "export_finance", "finance_dash_export": "export_dashboard", "points_payouts_export": "export_payouts",
     "points_analytics_export": "export_payouts", "analytics_export": "export_analytics", "economics_export": "export_analytics",
     "economics_funnel_export": "export_analytics",

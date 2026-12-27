@@ -10,7 +10,7 @@ from flask import Flask
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from ..secretbox import load_box
-from .common import can, can_post, check_access, check_csrf, close_conn, csrf_token, current_user, get_conn, has_right, sees, is_agent_path, view_only, VIEW_ONLY_NOTE
+from .common import can, can_post, check_access, check_csrf, close_conn, csrf_token, current_user, get_conn, has_right, seen_sums, sees, shows, is_agent_path, once_field, view_only, VIEW_ONLY_NOTE
 
 REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_PATH")
 
@@ -25,7 +25,7 @@ REQUIRED = ("SECRET_KEY", "PASSWORD_HASH", "DB_PATH", "UNLOAD_PATH", "REFERENCE_
 MOSCOW_AUDIT = frozenset({
     "delivery_assign", "delivery_remove", "delivery_seen", "delivery_money", "delivery_collect", "delivery_drop", "delivery_expense", "delivery_partial", "b2b_cash_driver",   # «Доставки» и панель водителя (delivery, 2026-12-17): local_iso
     "supplier_mail_template", "supplier_mail_sent", "supplier_returns_schedule", "supplier_returns_draft",                  # «Письма поставщику» (supplier_mail, 2026-12-08): local_iso
-    "bot_callback", "bot_order", "bot_reply", "bot_settings", "tg_route", "bot_setup", "bot_ask_sent", "bot_partner_lead", "bot_consent", "bot_forget", "bot_cars",   # the bot-seller (bot.py, routes_bot): local_iso
+    "bot_callback", "bot_order", "bot_reply", "bot_settings", "tg_route", "bot_setup", "bot_ask_sent", "bot_cancel_ask", "bot_partner_lead", "bot_consent", "bot_forget", "bot_cars", "bot_lost", "bot_redelivered",   # the bot-seller (bot.py, routes_bot): local_iso
     "point_cash", "point_cash_confirm", "point_cash_cancel", "point_cash_over",            # «Сняли с кассы» (point_cash): local_iso
     "site_callback", "site_callback_status", "site_lead", "b2b_lead_new", "site_key", "site_key_revoke", "site_settings", "site_webhook_secret", "site_order", "site_order_test", "site_order_cancel", "site_hook_failed", "site_order_patch", "site_client", "site_offer_unavailable",   # the site of the shop (site_api, routes_site): local_iso
     "custom_field", "custom_field_order", "task_type",                # «Поля и задачи» (routes_fields, 2026-12-02): local_iso
@@ -164,9 +164,11 @@ def create_app(config: dict) -> Flask:
     if int(app.config.get("TRUST_PROXY", 0) or 0):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=int(app.config["TRUST_PROXY"]), x_proto=1)     # nginx says https: links are https
     app.jinja_env.globals["csrf_token"] = csrf_token
-    app.jinja_env.globals.update(can=can, can_post=can_post, has_right=has_right, current_user=current_user, sees=sees, view_only=view_only, view_only_note=VIEW_ONLY_NOTE)
-    from .. import users as _roles
-    app.jinja_env.filters["role_label"] = lambda key: _roles.ROLES.get(key, key)
+    app.jinja_env.globals["once_field"] = once_field
+    app.jinja_env.globals.update(can=can, can_post=can_post, has_right=has_right, current_user=current_user, sees=sees, shows=shows, view_only=view_only, view_only_note=VIEW_ONLY_NOTE)
+    from .common import role_names
+    app.jinja_env.filters["seen_sums"] = seen_sums
+    app.jinja_env.filters["role_label"] = lambda key: role_names().get(key, key)
 
     def account_label(account_id):
         from .common import get_conn

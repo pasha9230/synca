@@ -46,7 +46,8 @@ JOURNAL_ACTIONS = ("user_added", "user_on", "user_off", "user_role", "user_passw
                    "b2b_point_made", "b2b_cash_received", "b2b_cash_undone",
                    "b2b_kpi_award", "b2b_kpi_refuse", "b2b_kpi_award_undo", "b2b_kpi_writeoff", "b2b_kpi_writeoff_undo",
                    "b2b_point_joined", "b2b_point_left", "b2b_member_added", "b2b_member_saved", "b2b_member_off", "b2b_member_on",
-                   "b2b_member_removed", "b2b_invite_applied", "b2b_invite_unfinished", "b2b_orders_switch")
+                   "b2b_member_removed", "b2b_invite_applied", "b2b_invite_unfinished", "b2b_orders_switch", "b2b_look_changed", "b2b_nav_moved",
+                   "b2b_look_reset")
 ADDRESS_ACTIONS = ("b2b_address_added", "b2b_address_changed", "b2b_address_removed", "b2b_address_default", "b2b_address_confirmed", "b2b_request_new",
                    "b2b_request_accepted", "b2b_request_rejected")
 _ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"

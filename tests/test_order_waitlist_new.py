@@ -25,11 +25,13 @@ def test_the_card_has_one_add_order_button_beside_merge_for_the_office(w, view):
     for client in (w["owner"], person(w, "chat1")):
         page = client.get("/orders/%d" % card_id).get_data(as_text=True)
         assert ("o2-card" in page) == (view == "all")                              # «Новый вид» draws office2/order_card.html
-        assert page.count("data-chain-again") == 1 and "Добавить заказ</button>" in page
+        assert page.count("data-chain-again") == 1 and "Добавить заказ<" in page
         assert "Новый заказ этому клиенту</button>" not in page                   # no second button in «Другие заказы клиента»
+        assert page.count("data-order-actions") == 1
         row = page[page.index("data-order-actions"):]
         row = row[:row.index("</div>")]                                            # the owner 26.11: the two buttons side by side
-        assert 'class="btn btn--secondary btn--sm" href="/orders/%d/merge" data-merge-open' % card_id in row and "data-chain-again" in row
+        look = "menu-item" if view == "all" else "btn btn--secondary btn--sm"      # «Новый вид»: both in «Ещё» of the head (2026-12-26)
+        assert 'class="%s" href="/orders/%d/merge" data-merge-open' % (look, card_id) in row and "data-chain-again" in row
         assert page.index("data-order-actions") < page.index('id="ow-again"')
     reply = post(w["owner"], "/orders/%d/again" % card_id, w["tok"])
     assert reply.status_code == 302 and "/orders/" in reply.headers["Location"]
