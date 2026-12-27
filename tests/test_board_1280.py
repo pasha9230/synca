@@ -29,6 +29,15 @@ def tile(text, cid):
     ("Шины 205/55 R16", "", ("Шины", "205/55 R16")),     # typed by hand, no brand: its words, the size still whole
     ("Autograph 205/55 R16", "IKON", ("Autograph", "205/55 R16")),      # the name does not say the brand
     ("215/65 R16", "", ("", "215/65 R16")),
+    ("BFGOODRICH Mud-Terrain T/A KM3 31x10.5 R15 109Q", "BFGOODRICH", ("BFGOODRICH", "31x10.5 R15")),     # inches
+    ("Cordiant Off Road 33х12,50R15LT 108Q", "CORDIANT", ("Cordiant", "33x12.50 R15LT")),
+    ("Кама 301 195 R14C 106/104", "КАМА", ("Кама", "195 R14C")),                                          # no profile
+    ("Yokohama RY55 185R14С", "YOKOHAMA", ("Yokohama", "185 R14C")),
+    ("Continental HSR 385/65 R22.5 160K", "CONTINENTAL", ("Continental", "385/65 R22.5")),                # a rim with a half
+    ("Кама NF 202 235/75/17.5", "КАМА", ("Кама", "235/75 R17.5")),
+    ("Cordiant FR-1 265/70 R19,5", "CORDIANT", ("Cordiant", "265/70 R19.5")),
+    ("BFGoodrich All-Terrain 245/75 R16 LT 120S", "BFGOODRICH", ("BFGoodrich", "245/75 R16LT")),
+    ("Диск литой 6.5x16 5x114.3 ET45 D67.1", "KIK", ()), ("Диск 16x6.5 5x114.3 ET45 R", "KIK", ()),       # wheels
     ("", "IKON", ())])
 def test_the_short_name_is_the_brand_and_the_size_apart_or_nothing(name, key, short):
     assert short_tyre(name, key) == short
