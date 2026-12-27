@@ -357,6 +357,31 @@ body.shop span.shop2-tile-img{display:flex;align-items:center;justify-content:ce
   .shop2-cat.is-folded{grid-template-columns:minmax(0,1fr)}
   .shop2-cat.is-folded .shop2-side{display:none}
 }
+/* a tablet (721–1000px, the owner 2026-12-27: the table was wider than the window, «Количество» cut off): the rows of the catalog are
+   cards of two sides — the photo and the facts on the left, the price, the quantity and «В корзину» on the right; every column stays */
+@media (min-width:721px) and (max-width:1000px){
+  .shop .shop-results .table-wrap{overflow:visible}
+  .shop-results .shop-table:not(.shop2-table),.shop-results .shop-table:not(.shop2-table) tbody{display:block}
+  .shop-results .shop-table:not(.shop2-table) thead{display:none}
+  .shop-results .shop-table:not(.shop2-table) tr{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,auto) 208px;
+    grid-template-areas:"photo tire price buy" "photo brand stock buy" "photo size season buy" "photo year wh buy";column-gap:12px;row-gap:2px;
+    align-items:start;padding:12px;border-bottom:1px solid var(--cl-border-2)}
+  .shop-results .shop-table:not(.shop2-table) td{display:block;padding:0;border:0;min-width:0;height:auto}
+  .shop-results .shop-table:not(.shop2-table) .c-photo{grid-area:photo}
+  .shop-results .shop-table:not(.shop2-table) .c-photo .thumb{width:48px;height:48px}
+  .shop-results .shop-table:not(.shop2-table) .c-tire{grid-area:tire;font-weight:500}
+  .shop-results .shop-table:not(.shop2-table) .c-brand{grid-area:brand;color:var(--cl-text-2)}
+  .shop-results .shop-table:not(.shop2-table) .c-size{grid-area:size}
+  .shop-results .shop-table:not(.shop2-table) .c-season{grid-area:season;text-align:right}
+  .shop-results .shop-table:not(.shop2-table) .c-year{grid-area:year;color:var(--cl-text-3);font-size:13px}
+  .shop-results .shop-table:not(.shop2-table) .c-country{display:none}
+  .shop-results .shop-table:not(.shop2-table) .c-wh{grid-area:wh;text-align:right;color:var(--cl-text-3);font-size:13px}
+  .shop-results .shop-table:not(.shop2-table) .c-stock{grid-area:stock;text-align:right;font-size:13px}
+  .shop-results .shop-table:not(.shop2-table) .c-price{grid-area:price;text-align:right}
+  .shop-results .shop-table:not(.shop2-table) .c-price .shop-rec{display:block;font-size:12px}
+  .shop-results .shop-table:not(.shop2-table) .c-buy{grid-area:buy;width:auto}
+  .shop-results .shop-table:not(.shop2-table) .shop-buy{flex-direction:column;align-items:stretch}
+}
 /* the cart, the checkout, the order, the profile */
 .shop2-h1-sub{font-size:14px;font-weight:400}
 .shop2-two{grid-template-columns:minmax(0,1fr) 380px}
