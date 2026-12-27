@@ -1,0 +1,13 @@
+{# «Новости для панелей» (panel_news, the owner 2026-12-27): the news of the office over the page of a point, a client or a driver — one
+   window, one news at a time («1 из 3»), the cross closes it for good (it stays in the bell till its last day). panel_news.js opens it: not
+   over the tour, an open window or a form begun. Without a script nothing pops up: the bell leads to /panel-news. The text is plain. #}
+{% set pn_mine = panel_news_mine() %}{% if pn_mine.rows %}
+<link rel="stylesheet" href="{{ url_for('static', filename='panel_news.css') }}">
+<dialog class="pn-win" data-panel-news data-key="{{ pn_mine.key }}" data-csrf="{{ csrf_token() }}" data-marks="{{ 1 if pn_mine.marks else 0 }}" data-auto="{{ 1 if request.method == "GET" and request.endpoint not in ("panel_news_page", "account_password_page") else 0 }}" aria-label="Новость">
+<div class="pn-top"><span class="pn-kind">Новость</span><span class="pn-n" data-pn-n aria-live="polite" hidden></span><button type="button" class="pn-x" data-pn-close aria-label="Закрыть новость"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="pn-scroll" data-pn-scroll tabindex="0" role="group" aria-label="Текст новости">{% for n in pn_mine.rows %}{% with n = n, attrs = true %}{% include "_panel_news_text.html" %}{% endwith %}{% endfor %}</div>
+<div class="pn-foot"><span class="pn-note">Останется в колокольчике{% if current_user().role == "point" %} и в «Сводках»{% endif %} по <span data-pn-until></span></span>
+<span class="pn-nav" data-pn-nav hidden><button type="button" class="pn-btn" data-pn-prev>Назад</button><button type="button" class="pn-btn pn-btn--main" data-pn-next>Дальше</button></span></div>
+</dialog>
+<script src="{{ url_for('static', filename='panel_news.js') }}"{% if current_user().role == "client" %} nonce="{{ msgr_nonce() }}"{% endif %} defer></script>
+{% endif %}

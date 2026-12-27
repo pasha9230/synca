@@ -98,6 +98,8 @@ def remove_user(conn, login: str, now: str) -> None:
     conn.execute("DELETE FROM user_pref WHERE login = ?", (login,))                  # the person's own settings (the columns of «Заказы»)
     conn.execute("UPDATE team_member SET removed_at = ?, removed_by = 'server' WHERE login = ? AND removed_at = ''", (now, login))   # «Сообщения»:
     conn.execute("DELETE FROM team_read WHERE login = ?", (login,))                  # a new user of this login never sees the old chats
+    conn.execute("DELETE FROM panel_news_to WHERE login = ?", (login,))              # nor the news written to the one before (panel_news.py)
+    conn.execute("DELETE FROM panel_news_mark WHERE login = ?", (login,))
     conn.execute("UPDATE panel_login_reset SET revoked_at = ? WHERE login = ? AND used_at IS NULL AND revoked_at IS NULL", (now, login))
     revoke_issued(conn, login, now, "server")
     store.write_audit(conn, now, "server", "user_removed", {"login": login})
@@ -622,6 +624,7 @@ LOGIN_COLUMNS = (("panel_user", "login"), ("panel_user_role", "login"), ("user_p
                  ("team_member", "login"), ("team_message", "author"), ("team_read", "login"),   # «Сообщения» (team_chat.py)
                  ("team_member", "added_by"), ("team_member", "removed_by"), ("team_member", "muted_by"), ("team_chat", "created_by"),
                  ("team_log", "author"), ("team_log", "target"), ("team_file", "uploaded_by"),
+                 ("panel_news_to", "login"), ("panel_news_mark", "login"),                      # «Новости для панелей» (panel_news.py)
                  ("b2b_member", "login"), ("b2b_member", "point_login"))                       # «B2B → Компании» (b2b_groups, 2026-12-25)
 LOGIN_STATE_KEYS = ("orders_default_responsible", "shop_orders_responsible", "shop_orders_responsible_backup")   # orders.DEFAULT_RESPONSIBLE_KEY, shop_cart.RESPONSIBLE_KEY, .BACKUP_KEY
 DUTY_KEY, DUTY_TODAY_KEY = "handoff_duty", "handoff_duty_today"               # order_manager: {"0".."6": login}, {"date", "login"}

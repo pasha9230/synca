@@ -176,6 +176,10 @@ def _more_data(app, conn, ids, purchase=4000):
     team_chat.send(conn, group, "owner", "фото", "owner", NOW, filename="a.png", data=PNG)
     ids["team"] = group
     ids["team_file"] = _file_of(conn, group)
+    from tires_sync import panel_news
+    people = panel_news.audience(conn)                             # «Новости для панелей»: lasting now, for everybody
+    ids["news"] = panel_news.create(conn, {"title": "Новость", "subtitle": "", "body": "Текст", "date_from": "2020-01-01", "date_to": "2099-01-01",
+                                           "targets": [("all", 0, "")]}, people, NOW, "owner")
     point_chat = messenger.point_chat(conn, pid, NOW)
     messenger.send(conn, point_chat, "point1", "them", "фото", NOW, filename="a.png", data=PNG)
     messenger.send(conn, point_chat, "owner", "office", "ответ", NOW)
@@ -323,6 +327,7 @@ def _value(endpoint: str, arg: str, ids: dict):
         ("shop_msgr_file", "file_id"): ids["shop_file"], ("team_file", "file_id"): ids["team_file"],
         ("finance_ledger_file", "file_id"): ids["ledger_file"], ("shop_photo", "token"): ids["shop_photo"],
         ("shop_wheels_photo", "token"): ids["shop_photo"],
+        ("team_news_card", "news_id"): ids["news"], ("team_news_edit", "news_id"): ids["news"], ("team_news_report_export", "news_id"): ids["news"],
         ("team_chat_page", "chat_id"): ids["team"], ("team_messages", "chat_id"): ids["team"],
         ("finance_split_import_open", "batch_id"): ids["batch"],
         ("economics_ads_bid", "avito_id"): 4242, ("ads_bid_page", "avito_id"): 4242,

@@ -177,7 +177,7 @@ PLACES: Tuple[Place, ...] = (
           "ссылка подборка поделиться отправить клиенту"),
     Place("tasks", "page", "Задачи", "/tasks", "Организация", "team", _orders, "задачи дела напоминания поручения"),
     Place("calendar", "page", "Календарь", "/calendar", "Организация", "team", _orders, "календарь сроки дни"),
-    Place("team", "page", "Команда", "/team", "Организация", "team", lambda: can("team"), "команда чат сотрудников группы"),
+    Place("team", "page", "Команда", "/team", "Организация", "team", lambda: can("team"), "команда чат сотрудников группы новости уведомление для панелей"),
     Place("alerts", "page", "Уведомления", "/alerts", "Колокольчик вверху", "team", lambda: can("alerts"),
           "уведомления тревоги колокольчик"),
     Place("km", "page", "Списание КМ", "/orders/km", SUPPLIER + " → Списание КМ", "orders", lambda: _orders() and _km(),

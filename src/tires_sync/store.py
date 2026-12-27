@@ -1117,6 +1117,23 @@ CREATE TABLE IF NOT EXISTS team_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', action TEXT NOT NULL,
     target TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT ''
 );
+-- «Команда → Новости для панелей» (panel_news.py, the owner 2026-12-27): new tables only. panel_news_to: whom — kind all|points|b2b|drivers|
+-- company (company_id)|login (login); panel_news_mark: who saw it and who closed it, by the login; round: «Показать снова всем» adds one.
+-- Откат: the code back; the tables stay unread.
+CREATE TABLE IF NOT EXISTS panel_news (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '',
+    date_from TEXT NOT NULL, date_to TEXT NOT NULL, round INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '', stopped_at TEXT NOT NULL DEFAULT '', stopped_by TEXT NOT NULL DEFAULT '',
+    deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS panel_news_to (
+    news_id INTEGER NOT NULL, kind TEXT NOT NULL, company_id INTEGER NOT NULL DEFAULT 0, login TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (news_id, kind, company_id, login)
+);
+CREATE TABLE IF NOT EXISTS panel_news_mark (
+    news_id INTEGER NOT NULL, login TEXT NOT NULL, seen_at TEXT NOT NULL DEFAULT '', seen_round INTEGER NOT NULL DEFAULT 0,
+    closed_at TEXT NOT NULL DEFAULT '', closed_round INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (news_id, login)
+);
 -- «Свои поля» (custom_fields.py, step 6 of the map, the owner 2026-12-02): the fields an admin adds to the card of an order or a client.
 -- kind text|number|date|bool|list; options: JSON list (a list's values); pipeline_id NULL = every funnel, stages: JSON list of stage ids
 -- (empty = every stage); hidden: not shown anywhere, its values kept. A field is never deleted. custom_value: one value of one field of one
