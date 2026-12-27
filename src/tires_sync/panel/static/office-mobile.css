@@ -417,7 +417,7 @@
   body.ofc :is([data-finance-tabs],[data-money-tabs],[data-split-tabs],[data-payouts-tabs]) a{flex:none;margin-bottom:0}
   /* a page with its own row of tabs shows that one only: the pages of the row above are in the menu */
   body.ofc [data-finance-tabs]:has(~ [data-money-tabs]),body.ofc [data-finance-tabs]:has(~ [data-split-tabs]){display:none}
-  body.ofc .tabs--sub{margin-top:0}
+  body.ofc [data-money-tabs]{margin-top:0}
   body.ofc .fin-period{display:block;margin-bottom:var(--s-3)}
   body.ofc .dash .fin-period{margin-top:var(--s-3)}
   body.ofc .fin-period>summary{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);min-height:44px;padding:8px 14px;border:1px solid var(--gray-200);
@@ -429,6 +429,9 @@
   body.ofc .fin-period:not([open])+*{display:none}
   body.ofc .fin-ph{display:block;color:inherit;text-decoration:none}
   body.ofc .fin-ph span{display:block}
+  body.ofc .btn.fin-ph{display:flex;width:fit-content;margin:0 0 var(--s-3) auto}
+  body.ofc [data-dds-export]{display:none}   /* its copy .fin-ph is outside the folded period */
+  body.ofc [data-money-kassa]{scroll-margin-top:72px}   /* below the sticky top strip */
   body.ofc .money-tiles{grid-template-columns:1fr 1fr;gap:10px}
   body.ofc .money-tile{padding:10px 12px;min-width:0}
   body.ofc .money-tile .v{font-size:21px}

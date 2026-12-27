@@ -38,9 +38,9 @@ def _back(page: str, form) -> str:
 
 
 def _again(form, src: str, row_id: str) -> str:
-    """Back to the page after a refusal; the row being changed stays open."""
+    """Back to the page after a refusal; the row being changed stays open, the form of a new one too (add=1: folded on a phone)."""
     back = _back(PAGE, form)
-    return back + ((("&" if "?" in back else "?") + "edit=%s:%s" % (src, row_id)) if row_id.isdigit() else "")
+    return back + ("&" if "?" in back else "?") + ("edit=%s:%s" % (src, row_id) if row_id.isdigit() else "add=1")
 
 
 def _row(form, file_id=None) -> dict:
@@ -92,7 +92,7 @@ def register(app) -> None:
         data = fs.settings(conn)
         totals = {k: round(sum(r["amount"] for r in rows if r["kind"] == k), 2) for k in fl.KINDS}
         return render_template("finance_ledger.html", xport=export_view.window(fl.journal_spec(), PAGE + "/export.xlsx"), tab="ledger", start=start, end=end, today=today, rows=rows, f=filters, totals=totals,
-                               wallets=fl.wallets(conn), kinds=fl.KINDS, articles=fl.articles(conn), data=data, edit=edit,
+                               wallets=fl.wallets(conn), kinds=fl.KINDS, articles=fl.articles(conn), data=data, edit=edit, add=request.args.get("add") == "1",
                                history=history, history_of=wanted if history or request.args.get("history") else "", names=_names(conn),
                                split_label=fs.split_label, columns=fl.BULK_COLUMNS, bulk=request.args.get("bulk", ""))
 

@@ -9,7 +9,7 @@
 {% from "_period_btn.html" import form_btn, period_btn %}
 {% if tab == "expenses" %}
 {% set post_ok = can_post("finance_expense_save") %}
-{% if post_ok %}{{ form_btn("Изменить расход" if edit else "+ Новый расход", edit) }}{% endif %}
+{% if post_ok %}{{ form_btn("Изменить расход" if edit else "+ Новый расход", edit or add) }}{% endif %}
 {% if post_ok %}<section class="card" style="margin-bottom:var(--s-4)" data-expense-form><div class="card-body"><h3>{% if edit %}Изменить расход №{{ edit.id }}{% else %}Новый расход{% endif %}</h3>
 <form method="post" action="/finance/expense" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap" data-once>{{ keep }}{{ once_field() }}{% if edit %}<input type="hidden" name="id" value="{{ edit.id }}">{% endif %}
 <label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ edit.day if edit else today }}" required></label>
@@ -47,7 +47,7 @@
 <button class="btn btn--primary">Добавить</button></form>{% elif not members %}<p class="small muted">Участники задаются в <a href="/finance/split/settings">настройках раздела прибыли</a>.</p>{% endif %}</div></section>
 {% else %}
 {% set post_ok = can_post("finance_card_save") %}
-{% if post_ok %}{{ form_btn("Изменить запись" if edit else "+ Получено на карту", edit or chosen or query) }}{% endif %}
+{% if post_ok %}{{ form_btn("Изменить запись" if edit else "+ Получено на карту", edit or add or chosen or query) }}{% endif %}
 {% if post_ok %}<section class="card" style="margin-bottom:var(--s-4)" data-card-form><div class="card-body"><h3>{% if edit %}Изменить запись №{{ edit.id }}{% else %}Получено на карту{% endif %}</h3>
 <p class="sub">Если указан заказ: в комментарий заказа дописывается «Оплачено», в карточке ставится «Предоплата» и «Сумма предоплаты» = всё полученное на карту по заказу. Если в карточке уже своя сумма предоплаты, она не меняется — расхождение видно в карточке. Отметка «Предоплата» в карточке сама запись здесь не создаёт.</p>
 <form method="get" action="/finance/money/card" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-3)" data-order-find><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}">{% if edit %}<input type="hidden" name="edit" value="{{ edit.id }}">{% endif %}

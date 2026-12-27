@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from panel_helpers import login, make_app
+from panel_helpers import login, make_app, post
+from test_money_rights import switch_off
+from test_roles import person
 from tires_sync import finance, store, users
 
 STATIC = Path(__file__).resolve().parents[1] / "src/tires_sync/panel/static"
@@ -81,6 +83,37 @@ def test_an_order_being_chosen_keeps_the_card_form_open(owner):
     assert 'data-form-btn open' in html(owner, "/finance/money/card?q=500101")
 
 
+@pytest.mark.parametrize("url,data", [
+    ("/finance/expense", {"day": "2026-12-05", "article": "Бензин", "amount": "ноль"}),
+    ("/finance/ledger", {"day": "2026-12-05", "kind": "expense", "article": "Бензин", "amount": "ноль"}),
+    ("/finance/card", {"day": "2026-12-05", "receiver": "owner", "amount": "100", "order": "999999"})])
+def test_a_refused_new_row_comes_back_with_its_form_open(owner, url, data):
+    with owner.session_transaction() as s:
+        tok = s["csrf"]
+    answer = post(owner, url, tok, **data, **{"from": "2026-12-01", "to": "2026-12-17"})
+    assert answer.status_code == 302 and "add=1" in answer.headers["Location"] and "edit=" not in answer.headers["Location"]
+    page = owner.get(answer.headers["Location"], follow_redirects=True).get_data(as_text=True)
+    assert "data-form-btn open" in page and "1–17 декабря" in page
+
+
+def test_without_the_purchase_right_the_kassa_has_one_tile_less(owner):
+    partner, _ = person(owner.application, "partner")
+    tiles = lambda: html(partner, "/finance/money").count('class="money-tile')   # noqa: E731
+    assert tiles() == 5
+    conn = store.connect(owner.application.config["DB_PATH"])
+    switch_off(conn, {"see_purchase"})
+    conn.close()
+    page = html(partner, "/finance/money")
+    assert tiles() == 4 and "data-kassa-link" in page and ">Поставщик</div>" not in page
+
+
+def test_the_export_of_the_dds_is_outside_the_folded_period(owner):
+    page = html(owner, "/finance/money/dds?" + PERIOD)
+    form = page[page.index("data-period-btn"):]
+    form, rest = form.split("</form>", 1)
+    assert "data-dds-export>" in form and re.search(r'class="btn btn--secondary fin-ph" href="/finance/dds/export.xlsx\?[^"]*" data-dds-export-phone', rest)
+
+
 def test_one_row_of_tabs_only_on_a_phone(owner):
     css = re.sub(r"/\*.*?\*/", "", (STATIC / "office-mobile.css").read_text(encoding="utf-8"), flags=re.S)
     start = css.rindex("@media (max-width:760px)", 0, css.index("[data-finance-tabs]"))
@@ -88,6 +121,9 @@ def test_one_row_of_tabs_only_on_a_phone(owner):
     assert "flex-wrap:nowrap" in block and "overflow-x:auto" in block
     assert "[data-finance-tabs]:has(~ [data-money-tabs])" in block and ".fin-period:not([open])+*{display:none}" in block
     assert re.search(r"\.fin-period>summary\{[^}]*min-height:44px", block)
+    assert ".tabs--sub" not in block and "[data-money-kassa]{scroll-margin-top:72px}" in block     # the tabs of other sections stay as they were
+    dash = (STATIC / "finance_dash.css").read_text(encoding="utf-8")
+    assert '.dash[data-theme="dark"] .fin-period>summary{background:var(--d-card)' in dash
     assert ".fin-period,.fin-ph{display:none}" in (STATIC / "panel.css").read_text(encoding="utf-8")     # a computer sees neither
     page = html(owner, "/finance/money")
     assert "data-finance-tabs" in page and "data-money-tabs" in page
