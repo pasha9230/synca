@@ -143,7 +143,7 @@ def test_the_board_shows_the_webmim_number_first_and_the_model_bold(w):
     text = html(client_of(w, "chat1"), "/orders")
     a = re.search(r'<a class="ocard o2-card[^"]*"[^>]*data-card="%d".*?</a>' % w["ids"]["a"], text, re.S).group(0)
     assert '<span class="o2-wm">№ 7712345</span>' in a and "внутр." not in a and "№ %d" % w["ids"]["a"] not in a
-    assert '<b class="o2-model">Nokian Hakkapeliitta 10 205/55 R16</b>' in a and "4 шт." in a and "× 4" not in a
+    assert '<b class="o2-model o2-model--full">Nokian Hakkapeliitta 10 205/55 R16</b>' in a and "4 шт." in a and "× 4" not in a    # the whole name: a phone
     assert a.index("o2-wm") < a.index("o2-model") < a.index("4 шт.") < a.index("дн.")
     b = re.search(r'data-card="%d".*?</a>' % w["ids"]["b"], text, re.S).group(0)
     assert "WebMIM ещё нет" not in b and "o2-wm" not in b

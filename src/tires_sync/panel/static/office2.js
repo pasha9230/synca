@@ -154,6 +154,43 @@
     });
   }
 })();
+// 4) «Доска» wider than the window (the owner's mockup 2026-12-26): it scrolls sideways by itself, so the heads of the stages are kept at the top of
+//    the window here (position:sticky does not work in a box that scrolls), and its scroll bar stays at the bottom of the window, not under the last card.
+(function () {
+  var board = document.querySelector(".o2-board");
+  if (!board || !window.matchMedia) return;
+  var wide = window.matchMedia("(min-width: 761px)"), bar = document.createElement("div"), inner = document.createElement("div");
+  bar.className = "o2-board-bar"; bar.setAttribute("aria-hidden", "true"); bar.tabIndex = -1;
+  bar.appendChild(inner);
+  board.parentNode.insertBefore(bar, board.nextSibling);
+  var heads = function () {
+    var box = board.getBoundingClientRect(), y = wide.matches ? Math.min(Math.max(0, -box.top), Math.max(0, box.height - 120)) : 0;
+    board.style.setProperty("--o2-head-y", y + "px");
+  };
+  var fit = function () {
+    var on = wide.matches && board.scrollWidth > board.clientWidth + 1;
+    inner.style.width = board.scrollWidth + "px";
+    bar.classList.toggle("is-on", on); board.classList.toggle("has-bar", on);
+    if (on) bar.scrollLeft = board.scrollLeft;
+    heads();
+  };
+  board.addEventListener("scroll", function () { if (bar.scrollLeft !== board.scrollLeft) bar.scrollLeft = board.scrollLeft; });
+  bar.addEventListener("scroll", function () { if (bar.classList.contains("is-on") && board.scrollLeft !== bar.scrollLeft) board.scrollLeft = bar.scrollLeft; });
+  document.addEventListener("scroll", heads, {capture: true, passive: true});
+  window.addEventListener("resize", fit);
+  window.addEventListener("load", fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(board);           // the menu folds, the filters open
+  board.addEventListener("click", function (e) {                               // a stage unfolded at the edge comes into sight: the board moves, not the page
+    var head = e.target.closest && e.target.closest("[data-fold-toggle]");
+    if (!head || !wide.matches) return;
+    requestAnimationFrame(function () {
+      fit();
+      var a = head.closest(".col").getBoundingClientRect(), b = board.getBoundingClientRect();
+      if (a.right > b.right) board.scrollLeft += a.right - b.right; else if (a.left < b.left) board.scrollLeft -= b.left - a.left;
+    });
+  });
+  fit();
+})();
 // «Заказы»: «Фильтры» opens and hides the rest of the filters (the owner 08.11; the prototype of the audit).
 (function () {
   document.addEventListener("click", function (ev) {
