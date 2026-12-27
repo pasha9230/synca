@@ -21,7 +21,7 @@ def cheap_hashes(monkeypatch):
 
 def partner(app, conn, purchase=True, edit=()):
     """A partner «zaman»: the sections in `edit` changed (not only looked at), «Видеть закупку» on or off."""
-    if not conn.execute("SELECT 1 FROM users WHERE login = 'zaman'").fetchone():
+    if not conn.execute("SELECT 1 FROM panel_user WHERE login = 'zaman'").fetchone():
         users.add_user(conn, "zaman", "pw-pw-pw-pw", NOW, role="partner", display_name="Заман")
     rights = set(roles.role_perms(conn, "partner")["rights"])
     rights = rights | {"see_purchase"} if purchase else rights - {"see_purchase"}
