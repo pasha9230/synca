@@ -754,6 +754,8 @@ SECTION_OF.update(finance_split_page="analytics", finance_split_settings="analyt
                   finance_split_repeat_choose="orders", finance_split_repeat_undo="orders")      # «Повтор импорта» (2026-12-24)
 SECTION_OF.update(finance_close_page="analytics", finance_close_do="orders")      # «Закрыть период по шагам» (2026-12-25)
 NEEDS.update(finance_close_do="money")
+SECTION_OF.update(finance_split_points_late="orders")      # «Учесть в следующем периоде» (2026-12-26): as the corrections of the section
+NEEDS.update(finance_split_points_late="money")
 NEEDS.update(finance_split_repeat_choose="money", finance_split_repeat_undo="money")
 NEEDS.update(finance_split_settings_save="money", finance_split_close="money", finance_split_adjust="money", finance_split_adjust_delete="money",
              finance_split_import="money", finance_split_import_apply="money", finance_split_import_cancel="money", finance_advance_save="money",
@@ -1085,6 +1087,12 @@ def sees(kind: str) -> bool:
     point nor a client (nor «Работать как точка»)."""
     user = current_user()
     return user["role"] not in ("point", "client", "driver") and users.has_right(user["perms"], MONEY_SEE[kind])
+
+
+def audit_text(entry: dict) -> str:
+    """A record of the journal in words for this reader: without the money (and the markups) they may not see (texts.audit_text)."""
+    from . import texts
+    return texts.audit_text(entry, frozenset(kind for kind in MONEY_SEE if not sees(kind)))
 
 
 def sums_seen() -> frozenset:

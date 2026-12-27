@@ -14,6 +14,7 @@
 <a href="/finance/money/dds?{{ q }}&v=report"{% if view == "report" %} class="is-active" aria-current="page"{% endif %}>Отчёт по статьям</a>
 <a href="/finance/ledger?from={{ start }}&to={{ end }}">Операции</a>
 <a href="/finance/money/dds?{{ q }}&v=opens"{% if view == "opens" %} class="is-active" aria-current="page"{% endif %}>Кошельки</a></div>
+{% from "_period_btn.html" import period_btn %}{{ period_btn(start, end, more=True) }}
 <form method="get" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)">
 <input type="hidden" name="v" value="{{ view if view != 'summary' else '' }}">
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ start }}"></label>
@@ -21,6 +22,7 @@
 <label class="field"><span class="label">Срез</span><select class="select" name="g">{% for k, name in (("day", "по дням"), ("week", "по неделям"), ("month", "по месяцам")) %}<option value="{{ k }}"{% if r.group == k %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
 <button class="btn btn--primary">Показать</button>
 {% if has_right("export_finance") %}<a class="btn btn--secondary" href="/finance/dds/export.xlsx?{{ q }}" data-dds-export>Выгрузить в .xlsx</a>{% endif %}</form>
+{% if has_right("export_finance") %}<a class="btn btn--secondary fin-ph" href="/finance/dds/export.xlsx?{{ q }}" data-dds-export-phone>Выгрузить в .xlsx</a>{% endif %}{# a phone: seen while the period is folded #}
 {% if start < cfg.auto_from %}<p class="small muted" style="margin-bottom:var(--s-3)" data-dds-before>Деньги клиентов и закупку панель считает с {{ cfg.auto_from|day }}; до этой даты — только внесённое вручную.</p>{% endif %}
 
 {% if view == "summary" %}

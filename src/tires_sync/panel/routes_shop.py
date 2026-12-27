@@ -115,6 +115,15 @@ def _at_points(conn, goods_ids, sr) -> dict:
     return out
 
 
+def _look(conn, login: str) -> str:
+    """The style of the client's cabinet (b2b_look); «classic» when it cannot be read."""
+    from .. import b2b_look
+    try:
+        return b2b_look.look(conn, login)
+    except Exception:                                    # noqa: BLE001 - the look never breaks the catalog
+        return b2b_look.DEFAULT
+
+
 def _photos(app, conn):
     return shop_photos.Photos(conn, app.config["PHOTOS_ROOT"], photo_cache.root(app.config["DB_PATH"], app.config.get("IMG_ROOT")),
                               app.config.get("PHOTO_FETCH"))
@@ -169,9 +178,12 @@ def catalog(app, conn, login: str, base: str, photos: bool, cart: bool = False, 
         flip = f.sort == key and not f.descending
         sort_links[key] = base + "?" + urlencode(keep + [("o", key)] + ([("r", "1")] if flip else []))
     here = [(k, v) for k, v in request.args.items(multi=True) if k in cc.PARAMS and k != "p"]
-    view = "tiles" if request.args.get("v") == "tiles" else "table"            # «Таблица» / «Плитка» (the prototype), a link, no script
+    tiles_first = cart and base == "/shop" and _look(conn, login) == "market"     # «Маркет» (⚙ «Вид кабинета»): a shop window, the tiles first
+    asked = request.args.get("v")
+    view = asked if asked in ("tiles", "table") else ("tiles" if tiles_first else "table")    # «Таблица» / «Плитка» (the prototype), a link, no script
     plain = [(k, v) for k, v in here if k != "v"]
-    view_links = {"table": base + ("?" + urlencode(plain) if plain else ""), "tiles": base + "?" + urlencode(plain + [("v", "tiles")])}
+    view_links = {"table": base + "?" + urlencode(plain + [("v", "table")]) if tiles_first else base + ("?" + urlencode(plain) if plain else ""),
+                  "tiles": base + "?" + urlencode(plain + [("v", "tiles")])}             # «Список» chosen by the client wins over «Маркет»'s tiles
     shown = sorted({1, pages} | set(range(max(1, page - 4), min(pages, page + 4) + 1)))       # a window of pages, not hundreds
     pager = {n: base + "?" + urlencode(here + [("p", n)]) for n in shown} if pages > 1 else {}
     out = dict(rows=rows, brands=cc.brand_list(items), f=f, total=total, page=page, pages=pages, sort_links=sort_links, pager=pager,

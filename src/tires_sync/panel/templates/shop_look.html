@@ -11,7 +11,7 @@
 <div class="look-grid">{% for s in looks %}
 <form method="post" action="/shop/look" class="look-opt{% if s.on %} is-on{% endif %}" data-look-choice="{{ s.key }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="look" value="{{ s.key }}">
 <button type="submit" class="look-pick"{% if s.on %} aria-pressed="true"{% else %} aria-pressed="false"{% endif %}>
-<span class="look-swatch look-swatch--{{ s.key }}" aria-hidden="true"><i></i><i></i><i></i></span>
+<span class="look-mini" data-look="{{ s.key }}" aria-hidden="true"><span class="look-mini-top"><i></i></span><span class="look-mini-side"><i></i><i></i><i></i></span><span class="look-mini-body">{% for _ in range(2) %}<span class="look-mini-card"><span class="look-mini-ph"></span><b></b><s></s></span>{% endfor %}</span></span>
 <span class="look-name">{{ s.name }}{% if s.key == "classic" %} <span class="muted">· по умолчанию</span>{% endif %}{% if s.on %} <b class="look-now">{{ icon("check") }} выбран</b>{% endif %}</span>
 <span class="look-hint muted">{{ s.hint }}</span>
 </button></form>{% endfor %}

@@ -164,5 +164,8 @@ def below_gap(cost, values) -> int:
     return int(round(gap))
 
 
-def below_text(gap: int) -> str:
+def below_text(gap: int, sum_shown: bool = True) -> str:
+    """`sum_shown` False: who may not see the purchase gets no gap (the price typed + the gap = the purchase, 2026-12-27)."""
+    if not sum_shown:
+        return "Цена ниже закупки — уверены? Отметьте «Да, ниже закупки» и сохраните ещё раз."
     return "Цена ниже закупки на %s ₽ — уверены? Отметьте «Да, ниже закупки» и сохраните ещё раз." % "{:,}".format(gap).replace(",", " ")

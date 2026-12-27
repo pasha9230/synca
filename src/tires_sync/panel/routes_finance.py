@@ -71,9 +71,9 @@ def _back(page: str, form) -> str:
 
 
 def _again(page: str, form, row_id: str) -> str:
-    """Back to the page after a refusal; the row being changed stays open."""
+    """Back to the page after a refusal; the row being changed stays open, the form of a new one too (add=1: folded on a phone)."""
     back = _back(page, form)
-    return back + (("&" if "?" in back else "?") + "edit=" + row_id if row_id.isdigit() else "")
+    return back + ("&" if "?" in back else "?") + ("edit=" + row_id if row_id.isdigit() else "add=1")
 
 
 def register(app) -> None:
@@ -190,7 +190,7 @@ def register(app) -> None:
         advances = finance_split.list_advances(conn, start, end)
         for a in advances:
             a["giver_name"], a["holder_name"] = members.get(a["giver"], "—"), members.get(a["holder"], "—")
-        return render_template("finance.html", tab="expenses", start=start, end=end, today=today, article=article, rows=rows,
+        return render_template("finance.html", tab="expenses", add=request.args.get("add") == "1", start=start, end=end, today=today, article=article, rows=rows,
                                totals=finance.totals_by(rows, "article"), total=round(sum(r["amount"] for r in rows), 2),
                                articles=finance.articles(conn), edit=edit, names=_names(conn), split=split, members=members,
                                split_label=finance_split.split_label, advances=advances, wallets=finance_ledger.wallets(conn, members),
@@ -219,7 +219,7 @@ def register(app) -> None:
                 flash(str(err))
         query = request.args.get("q", "").strip()[:60]
         chosen = request.args.get("order", "").strip()
-        return render_template("finance.html", tab="card", start=start, end=end, today=today, receiver=receiver, rows=rows,
+        return render_template("finance.html", tab="card", add=request.args.get("add") == "1", start=start, end=end, today=today, receiver=receiver, rows=rows,
                                totals=finance.totals_by([dict(r, receiver=r["who"]) for r in rows], "receiver"),
                                total=round(sum(r["amount"] for r in rows), 2), staff=_staff(conn, keep=edit["receiver"] if edit else ""),
                                edit=edit, names=names, query=query, found=finance.find_orders(conn, query) if query else [],

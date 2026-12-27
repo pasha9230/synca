@@ -31,7 +31,8 @@ FIELD_FN = {("km_queue", "bonus"): "km_bonus", ("km_queue", "note"): "km_bonus",
 FIELD_FN.update({("b2b_companies", key): "money" for key in ("debt", "limit", "left", "balance", "bonus")})
 # the money columns of the pages that are not the analytics' (2026-12-14): each by its own «Видеть …» (common.sees), not the right «money»
 FIELD_KIND = {("orders", "cost"): "purchase", ("orders", "bonus"): "bonus", ("orders", "profit"): "profit",
-              ("catalog", "purchase"): "purchase", ("catalog", "markup"): "profit", ("prices", "purchase"): "purchase",
+              ("catalog", "purchase"): "purchase", ("catalog", "markup"): "purchase",     # ₽ over the purchase beside the price: the purchase itself (2026-12-27)
+              ("prices", "purchase"): "purchase",
               # «Аналитика» (analytics_export, 2026-12-16): the page is the money right's, the purchase / the profit / the bonus each by its own;
               # «Маржа» there is a share of the supplier's price: with the profit it gives the price
               ("anl_econ_brands", "profit"): "profit", ("anl_econ_brands", "margin_pct"): "purchase", ("anl_econ_brands", "sold_profit"): "profit",

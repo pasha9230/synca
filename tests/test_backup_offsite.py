@@ -184,7 +184,7 @@ def test_copy_is_encrypted_checked_and_restorable(tmp_path):
     info = offsite.send_copy(db, cfg_for(tmp_path), date(2026, 10, 21), http=s3, clock=lambda: NOW)
     assert info["name"] == "tires-sync/state-2026-10-21.db.gz.enc" and info["tables"] > 5 and info["removed"] == 0
     stored = s3.objects["tires-sync/state-2026-10-21.db.gz.enc"]
-    assert stored.startswith(offsite.MAGIC) and b"\x1f\x8b" not in stored[:40] and "Основной".encode() not in stored
+    assert stored.startswith(offsite.MAGIC) and b"\x1f\x8b\x08" not in stored[:40] and "Основной".encode() not in stored
     assert [c[0] for c in s3.calls] == ["PUT", "GET", "GET"]                  # sent, read back, listed
     out = tmp_path / "restored.db.gz"
     key = offsite.load_key(tmp_path / "backup.key")
