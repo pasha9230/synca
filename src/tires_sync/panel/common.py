@@ -360,6 +360,8 @@ def session_valid() -> bool:
     from .. import users_admin
     sid = session.get("sid")
     row = users_admin.session_row(conn, sid)
+    if sid and row is None:                                            # a mark without its row opens nothing: every sign-in with a mark wrote
+        return False                                                   # the row (users_admin.signed_in), so the row was cleaned as too old
     if row and row["ended"]:                                           # «Завершить» of this one session («Пользователи → Входы»), or idle:
         if row["ended_by"] == users_admin.IDLE:                        # another request of the same tab was the first to see it
             g.idle_out = _policy(conn)["days"]
