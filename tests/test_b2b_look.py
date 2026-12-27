@@ -159,3 +159,29 @@ def test_market_opens_the_catalog_as_tiles_and_the_list_chosen_by_the_client_win
     assert 'class="shop-tiles' not in page(buyer, "/shop?v=table")
     say(buyer, look="air")
     assert 'class="shop-tiles' not in page(buyer, "/shop") and "v=table" not in page(buyer, "/shop")
+
+
+def test_every_fixed_light_background_of_the_cabinet_has_its_colour_in_the_styles():
+    """«Графит» is dark: a light background written straight into shop.css (#fff and the like) would carry the light text of the
+    dark theme — each such rule gets its surface in shop-looks.css (the review of 2026-12-27)."""
+    static = b2b_look.__file__.rsplit("b2b_look.py", 1)[0] + "panel/static/"
+    css = "".join(open(static + name, encoding="utf-8").read() for name in ("shop.css", "shop_calc.css"))
+    looks = open(static + "shop-looks.css", encoding="utf-8").read()
+
+    def light(value):
+        value = value.lower()
+        if value in ("#fff", "#ffffff", "white"):
+            return True
+        six = re.fullmatch(r"#([0-9a-f]{6})", value)
+        return bool(six) and sum(int(six.group(1)[i:i + 2], 16) for i in (0, 2, 4)) / 3 > 225
+
+    missed = []
+    for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.S)):
+        found = re.search(r"background(?:-color)?:\s*(#[0-9A-Fa-f]{3,6}|white)\b", body)
+        if not found or not light(found.group(1)):
+            continue
+        for one in selector.split(","):
+            names = [n for n in re.findall(r"\.([a-z0-9-]+)", one) if n not in ("shop", "ui-new", "is-active", "is-on", "is-in")]
+            if names and names[-1] not in looks:
+                missed.append(one.strip())
+    assert not missed, missed

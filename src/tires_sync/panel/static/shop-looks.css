@@ -81,7 +81,8 @@ body.shop[data-look] .shop-table,body.shop[data-look] .shop-qty,body.shop[data-l
 body.shop[data-look] .shop2-seg input:checked+span,body.shop[data-look] .shop2-sortd-list,body.shop[data-look] .shop-fview button,
 body.shop[data-look] .shop-ms-box,body.shop[data-look] .shop-fchip:not(.is-on),body.shop[data-look] .shop2-ph,body.shop[data-look] .shop-sheet-x,body.shop[data-look] .shop-tile>.shop-tick,
 body.shop[data-look] .shop-cols-list,body.shop[data-look] .shop-cab-nav a{background:var(--look-surface)}
-body.shop[data-look] .shop2-view,body.shop[data-look] .shop2-sheet-in,body.shop[data-look] .shop2-orders-table tr,body.shop[data-look] .shop2-table tr,
+body.shop[data-look] .shop2-chip input:not(:checked)+span,body.shop[data-look] .shop2-sheet-x,body.shop[data-look] .shop2-table tr.has-buy,
+body.shop[data-look] .shop-v2-rchip,body.shop[data-look] .shop-ms-list,body.shop[data-look] .shop-stock span,body.shop[data-look] .shop2-view,body.shop[data-look] .shop2-sheet-in,body.shop[data-look] .shop-sheet-in,body.shop[data-look] .shop2-orders-table tr,body.shop[data-look] .shop2-table tr,
 body.shop[data-look] .shop2-way #way-point:checked~.shop2-way-seg label[for=way-point],body.shop[data-look] .shop2-way #way-delivery:checked~.shop2-way-seg label[for=way-delivery]{background:var(--look-surface)}
 body.shop[data-look] .btn{border-radius:var(--look-btn-radius)}
 body.shop[data-look] .shop-h1{font-size:var(--look-h1)}
@@ -169,7 +170,7 @@ body.shop[data-look="graphite"] .shop-steps li::before{background:#171B21}
 body.shop[data-look="graphite"] .shop-steps li.is-done::before{background:#102338}
 body.shop[data-look="graphite"] .shop-steps li.is-cur::before{background:#6CB4FF}
 body.shop[data-look="graphite"] .shop-steps li.is-err::before{background:#FF8A80}
-body.shop[data-look="graphite"] .shop .shop-share-bar,body.shop[data-look="graphite"] .shop-buyer .shop-buyer-ph{background:#171B21}
+body.shop[data-look="graphite"] .shop-share-bar,body.shop[data-look="graphite"] .shop-buyer .shop-buyer-ph{background:#171B21}
 body.shop[data-look="graphite"] .shop-tile-ph,body.shop[data-look="graphite"] .shop2-ph,body.shop[data-look="graphite"] .shop2-sheet-ph,body.shop[data-look="graphite"] .thumb{background:#E6EDF3}
 body.shop[data-look="graphite"] .select{background-color:#171B21;color-scheme:dark}
 body.shop[data-look="graphite"] .input,body.shop[data-look="graphite"] .textarea{color:#E6EDF3}
