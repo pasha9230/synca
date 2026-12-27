@@ -2,7 +2,7 @@
 only by the link /start partner, never in the menu. The same fields as the site's form «Стать партнёром»: the formats (several may be
 chosen: «Продаю шины без склада», «Пункт выдачи шин», «Передаю клиентов») → the point and its address → the contacts (bot_order.
 collect_contacts, the one step of the contacts) → the summary → «Отправить заявку» → «B2B → Заявки» (b2b_clients.add_lead, site_id
-«bot:<dialog>:<time>», the comment «Бот …»). The answer: «Заявка принята. Менеджер перезвонит и расскажет условия.» — no percents, no terms.
+«bot:<dialog>:<time>», the comment «Бот …»); the bell and Telegram (bot_ask 'lead') — to the people of the bot's requests. The answer: «Заявка принята. Менеджер перезвонит и расскажет условия.» — no percents, no terms.
 A second press of «Отправить заявку» makes no second request (the same site_id)."""
 from __future__ import annotations
 
@@ -90,11 +90,13 @@ def confirm(conn, d: dict, token: str, now: str) -> List[bot.Out]:
             "address": co.get("address", ""), "formats": list(co.get("formats") or []), "comment": comment, "created_at": now}
     rid, made = b2b_clients.add_lead(conn, data, now)
     if made:
-        from . import site_api
-        to = site_api.recipients(conn)
-        critical.note(conn, to, "Заявка партнёра из бота %s: %s, %s — %s. Открыть: B2B → Заявки." % (
-            where, data["name"], clients.display(d["phone"]), ", ".join(LABELS[f] for f in data["formats"])), now)
+        from . import bot_ask
+        to = bot.recipients(conn)                           # the people of the bot's requests (the owner 2026-12-26), not the site's
+        told = "Заявка партнёра из бота %s: %s, %s — %s. Открыть: B2B → Заявки." % (
+            where, data["name"], clients.display(d["phone"]), ", ".join(LABELS[f] for f in data["formats"]))
+        critical.note(conn, to, told, now)
         store.write_audit(conn, now, "bot", "bot_partner_lead", {"lead": rid, "dialog": d["id"], "to": to})
+        bot_ask.queue(conn, d, "🤝 " + told, now, kind="lead", ref=int(rid or 0), bell="")     # and in Telegram (switch «staff», on)
     state.pop("co", None)
     state["partner_sent"] = {"token": token, "lead": rid}
     if co.get("name"):

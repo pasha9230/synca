@@ -1380,14 +1380,10 @@ def close_period(conn, start, end, now: str, author: str) -> int:
 
 # ---- the act (.xlsx) --------------------------------------------------------------------------------------------------------------------
 
-FORMULA_START = ("=",)                     # openpyxl takes a text starting with «=» for a formula; the rest stay texts
-
-
 def _cell(value):
     """A text of a person (an article, a comment, a name) never becomes a formula of the act."""
-    if isinstance(value, str) and value.startswith(FORMULA_START):
-        return "'" + value
-    return value
+    from .export_any import safe_text
+    return safe_text(value) if isinstance(value, str) else value
 
 
 def _pct(value: float) -> float:

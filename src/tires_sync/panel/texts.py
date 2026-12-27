@@ -797,6 +797,9 @@ _MORE_TEXTS = {
     "b2b_member_on": lambda d: "Компания %s: пользователю %s возвращён вход" % (_q(d.get("name")), _q(d.get("member"))),
     "b2b_member_password": lambda d: "Компания %s: пользователю %s выдан новый пароль" % (_q(d.get("name")), _q(d.get("member"))),
     "b2b_member_removed": lambda d: "Компания %s: пользователь %s удалён (30 дней можно восстановить)" % (_q(d.get("name")), _q(d.get("member"))),
+    "b2b_look_changed": lambda d: "Клиент %s: стиль кабинета «%s» → «%s»" % (_q(d.get("login")), d.get("was", ""), d.get("now", "")),
+    "b2b_nav_moved": lambda d: "Клиент %s: раздел %s %s в меню кабинета" % (_q(d.get("login")), _q(d.get("label") or d.get("href")), "выше" if d.get("up") else "ниже"),
+    "b2b_look_reset": lambda d: "Клиент %s: вид кабинета — как было (стиль и порядок разделов по умолчанию)" % _q(d.get("login")),
     "b2b_orders_switch": lambda d: "Клиент %s: «Заказывает у нас» %s" % (_q(d.get("login")), "включено" if d.get("on") else "выключено — вместо корзины «Свяжитесь с менеджером»"),
     "b2b_company_restored": lambda d: "Компания %s возвращена" % _q(d.get("name")),
     "b2b_invite_applied": lambda d: "Клиент %s принял приглашение: %s" % (_q(d.get("login")), d.get("words") or "без компании и направлений"),
@@ -887,8 +890,9 @@ _MORE_TEXTS = {
     # the site of the shop (site_api, 2026-12-07)
     "site_key": lambda d: "Выпущен новый ключ API сайта (прежний больше не действует)",
     "site_key_revoke": lambda d: "Ключ API сайта отозван",
-    "site_settings": lambda d: "Настройки сайта: минимальный остаток %s шт., приём заявок %s%s%s" % (
-        d.get("min_stock", "—"), "вкл." if d.get("callbacks") else "выкл.", (", ответственный " + str(d.get("to"))) if d.get("to") else "",
+    "site_settings": lambda d: "Настройки сайта: минимальный остаток %s шт., приём заявок %s%s%s%s" % (
+        d.get("min_stock", "—"), "вкл." if d.get("callbacks") else "выкл.",
+        "" if "limit_hour" not in d else ", заявок с сайта не больше %s за час и %s за сутки" % (d["limit_hour"], d.get("limit_day", "—")), (", ответственный " + str(d.get("to"))) if d.get("to") else "",
         "" if "hook" not in d else ", вебхук " + ("задан" if d.get("hook") else "не задан")),
     "site_filters": lambda d: "Что выгружать на сайт: %s%s" % (
         "; ".join(d.get("changes") or []) or "без изменений",
@@ -924,13 +928,17 @@ _MORE_TEXTS = {
     "site_hook_failed": lambda d: "Вебхук сайта «%s» не дошёл за сутки повторов (%s)" % (d.get("type", "—"), d.get("error", "—")),
     "bot_callback": lambda d: "Бот: «Позвоните мне», задачи %s" % (", ".join(str(x) for x in (d.get("to") if isinstance(d.get("to"), list) else [])) or "—"),
     "bot_order": lambda d: "Бот: заказ №%s, %s шт" % (d.get("order", "—"), d.get("qty", "—")),
+    "bot_lost": lambda d: "Бот: %s сообщ. покупателей остались без ответа (панель перезапускалась) — переданы ответственному%s" % (
+        d.get("count", "—"), (", диалоги №" + ", №".join(str(x) for x in d.get("dialogs"))) if isinstance(d.get("dialogs"), list) and d.get("dialogs") else ""),
+    "bot_redelivered": lambda d: "Бот: ответ на %s сообщ. покупателей отправлен с задержкой (после сбоя или перезапуска панели)" % d.get("count", "—"),
     "bot_reply": lambda d: "Ответ покупателю в «Чаты → Бот» (диалог №%s)" % d.get("dialog", "—"),
     "tg_route": lambda d: "Связь с Telegram: %s" % (", ".join(p for p in ("через ретранслятор" if d.get("relay") else "", "через прокси" if d.get("proxy") else "") if p) or "напрямую"),
     "bot_setup": lambda d: "Бот: ответы и заказ — изменены настройки",
     "bot_cars": lambda d: "Машины и размеры (%s): %s" % ("импорт" if d.get("how") == "import" else "таблица", ", ".join(
         "%s %d" % (w, len(d[k])) for k, w in (("added", "добавлено"), ("changed", "изменено"), ("removed", "удалено"), ("returned", "возвращено"))
         if isinstance(d.get(k), list) and d.get(k)) or "без изменений"),
-    "bot_ask_sent": lambda d: "Бот: вопросы покупателей переданы менеджеру (%s)" % _q(d.get("questions")),
+    "bot_ask_sent": lambda d: "Бот: сообщения переданы ответственному в Telegram — вопросы, фото, заказы, заявки (%s)" % _q(d.get("questions")),
+    "bot_cancel_ask": lambda d: "Бот: покупатель просит отменить заказ №%s — передано ответственному" % d.get("order", ""),
     "bot_consent": lambda d: "Бот: покупатель дал согласие на обработку данных (диалог №%s, версия текста %s)" % (d.get("dialog", ""), d.get("version", "")),
     "bot_forget": lambda d: "Бот: покупатель просит удалить его данные (диалог №%s) — задача ответственному" % d.get("dialog", ""),
     "bot_partner_lead": lambda d: "Бот: заявка партнёра → «B2B → Заявки» (№%s)" % d.get("lead", ""),

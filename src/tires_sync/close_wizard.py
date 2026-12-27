@@ -30,7 +30,7 @@ def _step(key: str, title: str, ok: bool, text: str, fix: str = "", fix_text: st
     return {"key": key, "title": title, "ok": bool(ok), "text": text, "fix": fix, "fix_text": fix_text}
 
 
-def check(conn, start: str, end: str, mine_raw) -> dict:
+def check(conn, start: str, end: str, mine_raw, today: str = "") -> dict:
     """{"start", "end", "steps": [{key, title, ok, text, fix, fix_text}], "ready" (every step ✓), "result" (compute or None), "net",
     "sold", "points", "mine", "diff", "closed" (this very period closed already or None: then the one step and the numbers are the saved
     ones of the closing, nothing is counted)}. Reading only."""
@@ -64,6 +64,13 @@ def check(conn, start: str, end: str, mine_raw) -> dict:
         p = closed[0]
         steps.append(_step("period", "Период выбран", False, "Даты задевают уже закрытый период %s–%s. Начните период со дня после %s." % (
             finance._ru_day(p["start"]), finance._ru_day(p["end"]), finance._ru_day(p["end"])), "/finance/split", "Закрытые периоды"))
+    elif today and end >= today:
+        # a day not over yet (the review 2026-12-26): what the points earn on it after the closing (an order arrives, is given back in the
+        # evening) lies in «Выплаты точкам» of a closed day and in the profit of no period — as period_report.close refuses it
+        from datetime import date, timedelta
+        last = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+        steps.append(_step("period", "Период выбран", False, "Период ещё не закончился: «По» — не позже вчерашнего дня (%s). За сегодня "
+                           "ещё могут прийти продажи и начисления точкам, в закрытый период они уже не попадут." % finance._ru_day(last)))
     else:
         steps.append(_step("period", "Период выбран", True, "%s–%s, с закрытыми периодами не пересекается." % (
             finance._ru_day(start), finance._ru_day(end))))
