@@ -15,8 +15,8 @@ def _new_view(conn):
 
 
 def _menu_chats(page):
-    link = re.search(r'<a class="sb-link[^"]*" href="/chats">.*?</a>', page, re.S).group(0)
-    found = re.search(r'<span class="sb-count">(\d+)</span>', link)
+    link = re.search(r'<a class="sb-link[^"]*" href="/chats"(?: data-live-link="chats")?>.*?</a>', page, re.S).group(0)
+    found = re.search(r'<span(?: data-hot="live-chats")? class="sb-count">(\d+)</span>', link)
     return int(found.group(1)) if found else 0
 
 

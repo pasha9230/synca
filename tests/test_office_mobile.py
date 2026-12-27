@@ -69,7 +69,7 @@ def test_every_rule_is_the_offices_own():
         for sel, _ in _rules(body):
             for one in _selectors(sel):
                 one = one.strip()
-                assert one.startswith(("body.ofc", "html.is-nav-lock")), one     # never a point's page (pt-ui) or the shop (body.shop)
+                assert one.startswith(("body.ofc", "html.is-nav-lock", "html.nav-js body.ofc")), one     # never a point's page (pt-ui) or the shop (body.shop)
 
 
 def test_the_phone_rules_people_asked_for():

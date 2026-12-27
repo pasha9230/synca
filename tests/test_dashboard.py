@@ -102,7 +102,7 @@ def _point_account_waiting(conn):
 
 
 def _chats_link(page):
-    return re.search(r'<a class="sb-link[^"]*" href="/chats">.*?</a>', page, re.S).group(0)
+    return re.search(r'<a class="sb-link[^"]*" href="/chats"(?: data-live-link="chats")?>.*?</a>', page, re.S).group(0)
 
 
 def test_the_staff_counters_leave_out_the_chats_of_the_point_accounts(tmp_path):
@@ -117,7 +117,7 @@ def test_the_staff_counters_leave_out_the_chats_of_the_point_accounts(tmp_path):
     login(owner)
     page = owner.get("/").get_data(as_text=True)
     assert "Клиенты ждут ответа" not in page and "Клиент точки" not in page                    # no waiting time on the page (п. 8, 2026-11-08)
-    assert re.findall(r'<span class="sb-count">(\d+)</span>', _chats_link(page)) == ["1"]
+    assert re.findall(r'<span(?: data-hot="live-chats")? class="sb-count">(\d+)</span>', _chats_link(page)) == ["1"]
     assert chats.unread_total(conn) == 3 and chats.unread_total(conn, without_points=True) == 1
 
 
