@@ -257,12 +257,15 @@ body.o2 .o2-model--short,body.o2 .o2-board-bar{display:none}
   body.o2 .o2-board .col:not(.is-folded) .col-head .sum{flex-basis:100%;margin-left:0;padding-left:18px}
   body.o2 .o2-card--col{padding:9px 10px}
   body.o2 .o2-card--col .o2-t1{flex-wrap:wrap}
-  body.o2 .o2-card--col .o2-items{margin:3px 0;display:flex;align-items:baseline;gap:4px;white-space:nowrap}
-  body.o2 .o2-card--col .o2-model{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
-  body.o2 .o2-card--col .o2-model--short{display:block}
+  /* the size is always whole: «· 4 шт.» goes to a second line first (its dot, left of the box there, is clipped), then the brand is cut */
+  body.o2 .o2-card--col .o2-items{margin:3px 0 3px -10px;clip-path:inset(0 0 0 10px);display:flex;flex-wrap:wrap;align-items:baseline;white-space:nowrap}
+  body.o2 .o2-card--col .o2-model{flex:0 1 auto;min-width:0;max-width:100%;padding-left:10px;overflow:hidden;text-overflow:ellipsis}
+  body.o2 .o2-card--col .o2-model--short{display:flex;gap:4px}
+  body.o2 .o2-brand{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  body.o2 .o2-size{flex:none;white-space:nowrap}
   body.o2 .o2-card--col .o2-model--full{display:none}
-  body.o2 .o2-card--col .o2-qty{flex:none;color:var(--gray-700)}
-  body.o2 .o2-card--col .o2-qty::before{content:"· "}
+  body.o2 .o2-card--col .o2-qty{position:relative;flex:none;padding-left:10px;color:var(--gray-700)}
+  body.o2 .o2-card--col .o2-qty::before{content:"·";position:absolute;left:3px}
   body.o2 .o2-card--col .o2-line3{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:22px}
   body.o2 .o2-card--col .o2-line3 .o2-meta{margin:0;min-width:0}
   body.o2 .o2-card--col .o2-line3 .daymark{margin:0;white-space:nowrap}
