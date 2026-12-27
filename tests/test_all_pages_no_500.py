@@ -107,7 +107,11 @@ def _more_data(app, conn, ids, purchase=4000):
                    note="Заказ №%d" % done, now=NOW, author="owner", today=TODAY, source="order")
     point_payouts.settle(conn, [(pid, "order:%d" % done)], "2026-12-01", "2026-12-31", NOW, "owner", today=TODAY)
     point_payouts.fix_items(conn, [(pid, "order:%d" % done)], "issue", 100, "сверка", NOW, "owner", today=TODAY)
-    point_cash.add(conn, pid, "2026-12-04", 300, "", NOW, "owner", "2026-12-04")
+    point_cash.OVER = 300.0                                   # a withdrawal before the point is owed: the rule of before 2026-12-27
+    try:
+        point_cash.add(conn, pid, "2026-12-04", 300, "", NOW, "owner", "2026-12-04")
+    finally:
+        point_cash.OVER = 0.0
     conn.commit()
     # --- expenses, ДДС, the cash desk, the profit split --------------------------------------------------------------------------
     import test_finance_split
