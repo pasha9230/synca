@@ -8,6 +8,7 @@ import re
 
 import pytest
 
+from helpers import no_catalog_script
 from panel_helpers import post
 from test_catalog_filters import codes, setup as office
 from test_shop import ROWS, make_shop, page, prices, wm
@@ -48,7 +49,7 @@ def test_the_client_ticks_two_widths_and_sees_both_and_no_other(tmp_path, state)
     chips = re.findall(r'class="msel-chip" href="([^"]+)"', box)
     assert chips == ["/shop?w=245", "/shop?w=205"]                                             # each chip: the page without it
     assert 'class="msel-clear" href="/shop"' in box                                            # the cross of the whole field
-    assert "<script" not in html
+    assert "<script" not in no_catalog_script(html)
 
 
 def test_the_office_ticks_two_widths_and_old_links_still_read(tmp_path):
@@ -158,14 +159,14 @@ def test_country_and_year_are_two_columns_and_the_client_hides_and_keeps_them(tm
     assert user_prefs.get(conn, "buyer", cc.COLUMNS_KEY) == ["year", "wh", "stock"]
     html = page(client)
     names = head(html)
-    assert "Сезон" in names and "Цена за шт." in names and "Шина" in names and "Количество" in names
+    assert "Сезон" in names and {"Цена за шт.", "Ваша цена за 1 шт"} & set(names) and "Шина" in names and "Количество" in names
     assert not {"Страна", "Год", "Склад", "Остаток"} & set(names)
-    assert 'class="c-country"' not in html and 'class="c-stock num"' not in html and 'class="c-tire"' in html
+    assert 'class="c-country"' not in html and 'class="c-stock' not in html and 'class="c-tire"' in html
     assert 'name="show" value="year">' in html and 'name="show" value="season" checked' in html
     response = client.post("/shop/columns", data={"csrf": "tok"}, headers={"Referer": "http://localhost/shop?w=205"})
     assert response.headers["Location"].endswith("/shop?w=205")                           # back to the page it came from
     names = head(page(client))
-    assert "Шина" in names and "Количество" in names and "Сезон" not in names and "Цена за шт." not in names
+    assert "Шина" in names and "Количество" in names and "Сезон" not in names and not [n for n in names if "цена" in n.lower()]
 
 
 def test_the_columns_are_the_clients_only(tmp_path):

@@ -332,6 +332,13 @@ def set_own_name(conn, login: str, name: str, now: str) -> None:
     conn.commit()
 
 
+def _keep_an_owner(conn, login: str) -> None:
+    """The last working administrator never loses the role nor is switched off (2026-12-26; users_admin.delete asks the same)."""
+    from . import users_admin
+    if users_admin._active_owners(conn) == [login]:
+        raise UserError("Это последний администратор: сначала назначьте другого администратора.")
+
+
 def set_role(conn, login: str, role: str, point_id, display_name: str, now: str, author: str) -> None:
     """`role`: a built-in key or «r<id>» of an own role (roles.py). A new role drops the person's own ticks (they were over the old one)."""
     login = normalize(login)
@@ -344,6 +351,10 @@ def set_role(conn, login: str, role: str, point_id, display_name: str, now: str,
     changed = role != old["role"] or role_id != old["role_id"]
     if login == normalize(author) and changed:
         raise UserError("Свою роль поменять нельзя: попросите другого администратора или войдите общим паролем.")
+    if changed:
+        from . import roles
+        roles.check_shown(conn, role, role_id)
+        _keep_an_owner(conn, login)
     conn.execute("INSERT INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by, role_id, perms) "
                  "VALUES (?,?,?,?,?,?,?,?,'') "
                  "ON CONFLICT(login) DO UPDATE SET role = excluded.role, point_id = excluded.point_id, display_name = excluded.display_name, "
@@ -367,6 +378,8 @@ def set_active(conn, login: str, active: bool, now: str, author: str) -> None:
         raise UserError("Пользователя «%s» нет." % login)
     if login == normalize(author) and not active:
         raise UserError("Себя выключить нельзя.")
+    if not active:
+        _keep_an_owner(conn, login)
     old = get_role(conn, login)
     conn.execute("INSERT INTO panel_user_role (login, role, active, point_id, display_name, updated, updated_by) VALUES (?,?,?,?,?,?,?) "
                  "ON CONFLICT(login) DO UPDATE SET active = excluded.active, updated = excluded.updated, updated_by = excluded.updated_by",
@@ -399,6 +412,8 @@ def create_invite(conn, role: str, point_id, display_name: str, now: str, author
     role, role_id = _choice(conn, role)
     _check_role(conn, role, point_id)
     role_id = _check_own_role(conn, role, role_id)
+    from . import roles
+    roles.check_shown(conn, role, role_id)
     terms = terms if role == "client" else ""
     b2b_setup = b2b_setup if role == "client" else ""
     if terms:

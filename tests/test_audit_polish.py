@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from helpers import no_catalog_script
 from test_shop import make_shop, page
 from tires_sync import store
 
@@ -13,30 +14,33 @@ OLD = ("#101828", "#2E90FA", "rgba(16,24,40")
 
 
 def folded(html: str) -> bool:
-    return bool(re.search(r'<div class="shop-ff"><input type="checkbox" id="shop-ff" class="shop-ff-toggle"><label for="shop-ff" '
-                          r'class="btn btn--secondary shop-ff-open">Фильтры', html)) and '<div class="shop-ff-body">' in html
+    return bool(re.search(r'<div class="shop-ff" data-tour="filters"><input type="checkbox" id="shop-ff" class="shop-ff-toggle" aria-label="Все фильтры">\s*'
+                          r'<div class="shop-fbar"', html)) and '<div class="shop-ff-body">' in html \
+        and [w for w in ("Размер", "Сезон", "Бренд") if "<span>%s</span></label>" % w in html] == ["Размер", "Сезон", "Бренд"]
 
 
-def test_the_filters_of_the_client_fold_into_a_button_on_a_phone_in_both_views_and_both_designs(tmp_path):
+def test_the_filters_of_the_client_are_one_line_and_open_by_a_checkbox_in_both_designs(tmp_path):
     app, client, conn, _ = make_shop(tmp_path)
     old = page(client)
     assert folded(old) and old.index("shop-ff-body") < old.index('class="filters o2-filters"')
     store.set_state(conn, "ui_new.client", "all")
     conn.commit()
     new = page(client)
-    assert folded(new) and "<script" not in new                    # no script: the checkbox opens the block (the CSP of /shop)
+    assert folded(new) and "<script" not in no_catalog_script(new)                    # no script needed: the checkbox opens the block (the CSP of /shop)
     css = (STATIC / "shop.css").read_text(encoding="utf-8")
-    phone = css[css.index(".shop-ff-open{display:none}"):]
-    assert "@media (max-width:720px)" in phone and ".shop-ff-toggle:not(:checked)~.shop-ff-body{display:none}" in phone
+    assert "\n.shop-ff-toggle:not(:checked)~.shop-ff-body{display:none}" in css                        # any width since 2026-12-26
 
 
 def test_the_button_counts_the_filters_on(tmp_path):
     app, client, conn, _ = make_shop(tmp_path)
     store.set_state(conn, "ui_new.client", "all")
     conn.commit()
-    assert 'shop-ff-open">Фильтры</label>' in page(client)
-    on = page(client, "/shop?s=winter")
-    assert re.search(r'shop-ff-open">Фильтры <span class="shop-count">1</span></label>', on)
+    off = page(client)
+    assert 'shop-count' not in off[off.index('class="shop-fbar"'):off.index('class="shop-ff-body"')] and "shop-fchip is-on" not in off
+    on = page(client, "/shop?s=winter&q=ikon&t=friction&w=205&w=195&h=55")           # what the line names is lit, the rest is counted
+    bar = on[on.index('class="shop-fbar"'):on.index('class="shop-ff-body"')]
+    assert re.findall(r'is-on" data-ff-focus="\w+" title="([^"]+)"', bar) == ["Размер: 195, 205/55", "Сезон: Зима"]
+    assert '<span class="shop-count">2</span></label>' in bar
 
 
 def test_strict_redefines_the_overlay_and_the_snowflake():

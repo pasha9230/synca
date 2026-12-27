@@ -9,13 +9,14 @@ import threading
 
 from flask import abort, flash, make_response, redirect, render_template, request
 
-from .. import bot, bot_max, bot_telegram, channels, reliability, site_api, store
+from .. import bot, bot_inbox, bot_max, bot_telegram, channels, reliability, site_api, store
 from ..secretbox import SecretKeyError
 from ..transport import urllib_transport
 from .common import author, current_user, get_conn, login_required
 from .routes_orders import from_panel, local_iso
 
 log = logging.getLogger("tires_sync.bot")
+REDELIVER_FIRST, REDELIVER_EVERY = 15, 60          # seconds: the panel's timer of the bot's kept messages (bot_inbox)
 
 
 def register(app) -> None:
@@ -105,7 +106,7 @@ def register(app) -> None:
     @app.route("/connections/bots/setup")
     @login_required
     def connections_bots_setup_page():
-        from .. import bot_setup, message_texts
+        from .. import bot_ask, bot_setup, message_texts
         conn = get_conn()
         zones = bot_setup.zones(conn)
         rows = [zones[i] if i < len(zones) else ("", "") for i in range(bot_setup.ZONES_MAX)]
@@ -114,7 +115,7 @@ def register(app) -> None:
             on=bot_setup.flags(conn), texts=bot_setup.TEXTS, values=bot_setup.texts(conn), zones=rows, text_max=bot_setup.TEXT_MAX,
             cancel_on=message_texts.enabled(conn, message_texts.BOT_CANCELLED), mount=bot_setup.mount_prices(conn), radii=bot_setup.MOUNT_RADII,
             consent_version=bot_setup.consent_version(conn), popular="\n".join(bot_setup.popular_sizes(conn)), phone=bot_setup.shop_phone(conn),
-            link=bot_setup.site_link(conn)))
+            link=bot_setup.site_link(conn), staff_warning=bot_ask.warning(conn, app.config.get("SECRET_BOX"))))
         resp.headers["Cache-Control"] = "no-store"
         return resp
 
@@ -312,7 +313,7 @@ def register(app) -> None:
                     job(conn)
             except Exception:                                          # noqa: BLE001 — logged without the address (the secret)
                 conn.rollback()
-                log.exception("a message of the Telegram bot was not answered")
+                log.exception("a message of the bot was not answered")
             finally:
                 conn.close()
         runner = app.config.get("BOT_HOOK_RUN")
@@ -320,6 +321,141 @@ def register(app) -> None:
             runner(work)
         else:
             threading.Thread(target=work, name="bot-telegram", daemon=True).start()
+
+    def kept_sending(c, transport: str, uid: str):
+        """bot.handle has answered: the answers kept in bot_inbox before the first goes, each one counted once tried."""
+        def wrap(d, outs, send_fn):
+            return kept_sending_fn(send_fn, *bot_inbox.sending(c, transport, uid, d, outs, local_iso))
+        return wrap
+
+    def answer_tg(c, update, uid) -> int:
+        box = app.config.get("SECRET_BOX")
+        tok = bot_telegram.token(c, box)
+        if not tok:
+            return 0
+        link = http()
+        from .. import messenger_tg                       # the same token as the notifications: the answers to the chats of the points first
+        if messenger_tg.same_bot(c, box) and messenger_tg.take(c, box, update, local_iso(), link):
+            return 1
+        return bot_telegram.take(c, update, local_iso(), loader(c), lambda chat, out: bot_telegram.send(link, tok, chat, out),
+                          answer=lambda q: bot_telegram.answer_button(link, tok, q), dedupe=False, before_send=kept_sending(c, "tg", uid))
+
+    def answer_max(c, update, uid) -> int:
+        tok = bot_max.token(c, app.config.get("SECRET_BOX"))
+        if not tok:
+            return 0
+        link, base = http(), bot_max.api_base(c)
+        return bot_max.take(c, update, local_iso(), loader(c), lambda chat, out: bot_max.send(link, base, tok, chat, out),
+                     answer=lambda cb: bot_max.answer_button(link, base, tok, cb), dedupe=False, before_send=kept_sending(c, "max", uid))
+
+    def send_rest(c, transport: str, uid: str, progress: dict) -> int:
+        """The sending was cut (a restart): only the answers not yet tried go; the engine is not asked again."""
+        box = app.config.get("SECRET_BOX")
+        send_fn = (bot_telegram if transport == "tg" else bot_max).sender(c, box, http())
+        outs = progress.get("outs") if isinstance(progress.get("outs"), list) else []
+        if send_fn is None or not outs:
+            return 0
+        d = {"id": int(progress.get("dialog") or 0), "chat_id": str(progress.get("chat") or "")}
+        start = int(progress.get("sent") or 0)
+        touch, one_more = bot_inbox.sending(c, transport, uid, d, outs, local_iso, sent=start)
+        return bot.deliver(c, d, outs[start:], kept_sending_fn(send_fn, touch, one_more), local_iso())
+
+    def kept_sending_fn(send_fn, touch, one_more):
+        def send(chat, out):
+            touch()                                                   # alive: another worker never takes the row as dead
+            try:
+                send_fn(chat, out)
+            except bot.SendError:                                     # refused by the messenger: tried, not tried again
+                one_more()
+                raise
+            one_more()
+        return send
+
+    def process(c, transport: str, uid: str):
+        """Answer one kept update once (bot_inbox: compare-and-set 'new' → 'busy' → 'sending' → 'done'). The messages sent; None — taken by
+        another thread or worker, done, given up."""
+        taken = bot_inbox.claim(c, transport, uid, local_iso())
+        if taken is None:
+            return None
+        stage, body = taken
+        try:
+            if stage == "sending":
+                sent = send_rest(c, transport, uid, body)
+            else:
+                sent = (answer_tg if transport == "tg" else answer_max)(c, body, uid)
+        except Exception:
+            c.rollback()
+            bot_inbox.release(c, transport, uid)                      # the timer tries again (at most bot_inbox.MAX_TRIES in all)
+            raise
+        bot_inbox.done(c, transport, uid, local_iso())
+        try:
+            from .. import bot_ask                                    # a question of the buyer: to the manager at once (else the next minute)
+            bot_ask.forward_tick(c, app.config.get("SECRET_BOX"), local_iso(), http())
+        except Exception:                                             # noqa: BLE001 — the answer is done; the minute cycle forwards it
+            c.rollback()
+            log.warning("the bot's questions were not forwarded at once")
+        return sent or 0
+
+    def event_of(transport: str, update):
+        return (bot_telegram if transport == "tg" else bot_max).event_of(update)
+
+    def keep(conn, transport: str, update) -> str:
+        """The update kept before «200» (bot_inbox.put): its key, '' — a repeat of one already kept (not answered twice)."""
+        if not isinstance(update, dict):
+            return ""
+        raw = update.get("update_id") if transport == "tg" else bot_max.update_id(update)
+        if transport == "tg" and raw is None:
+            return ""
+        uid = bot_inbox.key_of(raw, update)
+        return uid if bot_inbox.put(conn, transport, uid, update, local_iso()) else ""
+
+    def hand_over(transport: str, uid: str, update) -> None:
+        found = event_of(transport, update)
+        after_answer(lambda c: process(c, transport, uid), (transport, found[0]) if found else None)
+
+    def redeliver() -> int:
+        """The panel's timer (every minute, each worker; also after a restart): the kept updates left unanswered (the thread failed, the panel
+        was restarted in the middle) are answered once; the ones older than bot_inbox.REDELIVER_MINUTES go to a person (the journal, the
+        bell). The number answered now."""
+        conn = store.open_db(app.config["DB_PATH"])
+        answered = 0
+        try:
+            with app.app_context():
+                now = local_iso()
+                bot_inbox.tell_lost(conn, bot_inbox.expire(conn, now, event_of), now)
+                for transport, uid in bot_inbox.due(conn, now):
+                    row = conn.execute("SELECT body FROM bot_inbox WHERE transport = ? AND update_id = ?", (transport, uid)).fetchone()
+                    try:
+                        body = json.loads(row[0]) if row and row[0] else None
+                        found = (str(body.get("chat") or ""),) if isinstance(body, dict) and "outs" in body else event_of(transport, body)
+                    except (ValueError, AttributeError):
+                        found = None
+                    try:
+                        with lock_of((transport, found[0]) if found else None):
+                            if process(conn, transport, uid):          # only a row something was sent for is counted
+                                answered += 1
+                    except Exception:                                  # noqa: BLE001 — one message never stops the others
+                        conn.rollback()
+                        log.exception("a kept message of the bot was not answered")
+                if answered:
+                    store.write_audit(conn, local_iso(), "bot", "bot_redelivered", {"count": answered})
+                    conn.commit()
+        finally:
+            conn.close()
+        return answered
+    app.extensions["bot_redeliver"] = redeliver
+
+    def timer() -> None:
+        import time
+        time.sleep(REDELIVER_FIRST)                                   # after a start: the messages a restart cut off are answered first
+        while True:
+            try:
+                redeliver()
+            except Exception:                                         # noqa: BLE001 — the timer never stops
+                log.exception("the bot's kept messages were not looked at")
+            time.sleep(REDELIVER_EVERY)
+    if not app.testing and app.config.get("BOT_REDELIVER", True):     # each worker of the panel (gunicorn imports it after the fork)
+        threading.Thread(target=timer, name="bot-redeliver", daemon=True).start()
 
     @app.route("/hook/telegram/<secret>", methods=["POST"])
     def telegram_hook(secret):
@@ -333,27 +469,14 @@ def register(app) -> None:
             if len(raw) > bot_telegram.MAX_BODY:
                 return app.response_class("", status=413, mimetype="text/plain")
             update = json.loads(raw.decode("utf-8"))
+            uid = keep(conn, "tg", update)                     # kept before «200»: a failure here is a 503, Telegram repeats
         except (ValueError, UnicodeError):
             return app.response_class("ok", status=200, mimetype="text/plain")        # not ours to repeat
         except Exception as err:                                           # noqa: BLE001 — Flask would log the address with the secret
             log.error("Telegram's webhook: the request failed (%s)", type(err).__name__)
             return app.response_class("", status=503, mimetype="text/plain")
-        box = app.config.get("SECRET_BOX")
-
-        def job(c):
-            tok = bot_telegram.token(c, box)
-            if not tok:
-                return
-            link = http()
-            from .. import messenger_tg                       # the same token as the notifications: the answers to the chats of the points first
-            if messenger_tg.same_bot(c, box) and messenger_tg.take(c, box, update, local_iso(), link):
-                return
-            bot_telegram.take(c, update, local_iso(), loader(c), lambda chat, out: bot_telegram.send(link, tok, chat, out),
-                              answer=lambda q: bot_telegram.answer_button(link, tok, q))
-            from .. import bot_ask                                # a question of the buyer: to the manager at once (else the next minute)
-            bot_ask.forward_tick(c, box, local_iso(), link)
-        found = bot_telegram.event_of(update)
-        after_answer(job, ("tg", found[0]) if found else None)
+        if uid:
+            hand_over("tg", uid, update)
         return app.response_class("ok", status=200, mimetype="text/plain")
 
     @app.route("/hook/max/<secret>", methods=["POST"])
@@ -368,24 +491,14 @@ def register(app) -> None:
             if len(raw) > bot_max.MAX_BODY:
                 return app.response_class("", status=413, mimetype="text/plain")
             update = json.loads(raw.decode("utf-8"))
+            uid = keep(conn, "max", update)
         except (ValueError, UnicodeError):
             return app.response_class("ok", status=200, mimetype="text/plain")
         except Exception as err:                                           # noqa: BLE001 — Flask would log the address with the secret
             log.error("Max's webhook: the request failed (%s)", type(err).__name__)
             return app.response_class("", status=503, mimetype="text/plain")
-        box = app.config.get("SECRET_BOX")
-
-        def job(c):
-            tok = bot_max.token(c, box)
-            if not tok:
-                return
-            link, base = http(), bot_max.api_base(c)
-            bot_max.take(c, update, local_iso(), loader(c), lambda chat, out: bot_max.send(link, base, tok, chat, out),
-                         answer=lambda cb: bot_max.answer_button(link, base, tok, cb))
-            from .. import bot_ask
-            bot_ask.forward_tick(c, box, local_iso(), link)
-        found = bot_max.event_of(update)
-        after_answer(job, ("max", found[0]) if found else None)
+        if uid:
+            hand_over("max", uid, update)
         return app.response_class("ok", status=200, mimetype="text/plain")
 
     # ---- «Чаты → Бот» ---------------------------------------------------------------------------------------------------------------

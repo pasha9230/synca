@@ -362,7 +362,7 @@ def test_pozvonite_mne_makes_callback_tasks_and_repeats_and_a_day_limit_hold(tmp
     w = world(tmp_path)
     conn = w["conn"]
     _d, outs = say(w, {"text": "Связаться"})
-    assert "менеджер ответит в этом чате" in outs[0]["text"] and outs[0]["buttons"] == [[("Позвоните мне", "call")]]
+    assert "нажмите «Позвоните мне»" in outs[0]["text"] and outs[0]["buttons"] == [[("Позвоните мне", "call")]]   # «ask» off: no promise of an answer here (2026-12-26)
     say(w, {"data": "call"})
     _d, outs = say(w, {"text": "+7 900 000-00-02"})
     assert "перезвонит" in outs[0]["text"]

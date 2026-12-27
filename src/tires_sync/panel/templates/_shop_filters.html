@@ -4,14 +4,23 @@
    On a phone the fields wrap (shop.css .shop-o2f). #}
 {% from "_catalog_filters.html" import filter_rows %}
 {% from "_shop_icons.html" import fview_toggle with context %}
-{# a phone (≤720 px, the audit 2026-12-04): the block folded into «Фильтры (N)» so the first tires are on the first screen; no script —
-   a checkbox and its label (shop.css .shop-ff); a computer: the block as before, the button hidden #}
-{% set ff_on = chips|length if chips is defined and chips else 0 %}
-<div class="shop-ff"><input type="checkbox" id="shop-ff" class="shop-ff-toggle"><label for="shop-ff" class="btn btn--secondary shop-ff-open">Фильтры{% if ff_on %} <span class="shop-count">{{ ff_on }}</span>{% endif %}</label>
+{# one line instead of the whole block (the owner's mock-up 2026-12-26): the size, the season, the brand — what is chosen is lit — and «Все
+   фильтры (N)», N of the filters on that the line does not name. No script needed: a checkbox and its labels (shop.css .shop-ff); with
+   static/shop_catalog.js a chip also puts the cursor in its field. «Расширенные фильтры» on a computer: the fields themselves are the
+   line (_shop_filters2.html .shop-v2-main), the chips hidden. The sets of mixed widths: the block stays open, their fields are in it #}
+{% set mx = mixed is defined and mixed is not none %}
+{% set w, h, d = f.widths|join(", "), f.heights|join(", "), f.diameters|join(", ") %}
+{% set size_on = "разноширокие" if mx else ((w or "…") ~ "/" ~ (h or "…") if w or h else "") ~ (" R" ~ d if d else "") ~ (" " ~ f.size_text if f.size_text else "") %}
+{% set season_on = {"summer": "Лето", "winter": "Зима", "all": "Всесезонные"}.get(f.season, "") %}
+{% set names = dict(brands) %}{% set picked = f.brands or f.without %}
+{% set brand_on = (("кроме " if f.without and not f.brands else "") ~ names.get(picked[0], picked[0]) ~ (" +%d" % (picked|length - 1) if picked|length > 1 else "")) if picked else "" %}
+{% set ff_more = [f.studs, f.query, f.warehouse, f.origin, f.stock_min, f.price_from, f.price_to, f.runflat, f.commercial]|select|list|length %}
+<div class="shop-ff{{ " shop-ff--2" if fview == 2 }}" data-tour="filters"><input type="checkbox" id="shop-ff" class="shop-ff-toggle" aria-label="Все фильтры"{% if mx %} checked{% endif %}>
+<div class="shop-fbar" data-ff-part="bar">{% for key, title, value in (("size", "Размер", size_on|trim), ("season", "Сезон", season_on), ("brand", "Бренд", brand_on)) %}<label for="shop-ff" class="shop-fchip{{ " is-on" if value }}" data-ff-focus="{{ key }}"{% if value %} title="{{ title }}: {{ value }}"{% endif %}><span>{{ value or title }}</span></label>{% endfor %}<label for="shop-ff" class="btn btn--secondary shop-ff-open"><span class="shop-ff-long">Все фильтры</span><span class="shop-ff-short">Фильтры</span>{% if ff_more %} <span class="shop-count">{{ ff_more }}</span>{% endif %}</label></div>
 <div class="shop-ff-body">
 {% if fview == 2 %}{% include "_shop_filters2.html" %}{% else %}
 <div class="o2 shop-o2f"><section class="card o2-cat-filters">
-<form method="get" action="{{ base }}" class="filters o2-filters">
+<form method="get" action="{{ base }}" class="filters o2-filters" id="shop-ff-form">
 <input type="hidden" name="o" value="{{ f.sort }}">{% if f.descending %}<input type="hidden" name="r" value="1">{% endif %}{% if view == "tiles" %}<input type="hidden" name="v" value="tiles">{% endif %}
 {% call filter_rows(pick, f.size_text, f.unknown, f.query, f.season, f.studs, filters_reset, "Размер, бренд, модель", recent=recent or ()) %}
 {% if wh_both %}<div class="field" id="f-wh"><span class="label">Склад</span><div class="seg">
@@ -20,4 +29,6 @@
 {% endcall %}
 </form>{% if cart %}<div class="shop-fhead">{{ fview_toggle() }}</div>{% endif %}{# drawn after the form, shown above it (shop.css) #}
 </section></div>{% endif %}
+<button form="shop-ff-form" class="btn btn--primary shop-ff-done">Показать шины</button>{# sends the form (no script needed); «Расширенные» — shop_v2.js asks the rows and folds the block #}
 </div></div>
+{% if cart %}<script src="{{ url_for('static', filename='shop_catalog.js') }}" defer></script>{# the quantity and the sum of «В корзину», the chips of the filters: our own file only (g.shop_script) #}{% endif %}

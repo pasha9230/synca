@@ -151,26 +151,29 @@ def quantity(conn, d: dict, value: str, items: dict, now: str) -> List[bot.Out]:
         return [{"text": "Можно заказать от 1 до %d шт. Если нужно больше, нажмите «Позвоните мне» — менеджер поможет." % QTY_MAX,
                  "buttons": [[("Позвоните мне", "call")], cancel_row()]}]
     co["qty"] = qty                                             # more than in stock: taken, the manager tells (the stock is never told)
+    if co.pop("edit", None) == "qty":                           # «Изменить кол-во» of the summary: the rest is kept, the summary again
+        return collect_contacts(conn, d, items)
     from . import bot_setup
     if bot_setup.on(conn, "delivery"):
         co["step"] = "how"
         return [{"text": "Как удобно получить заказ?", "buttons": [[("Заберу на точке", "dl:pick"), ("Нужна доставка", "dl:ship")], cancel_row()]}]
-    return _ask_point(conn, d)
+    return _ask_point(conn, d, items)
 
 
-def how(conn, d: dict, value: str) -> List[bot.Out]:
+def how(conn, d: dict, value: str, items: Optional[dict] = None) -> List[bot.Out]:
     """«Заберу на точке» → the point (then mounting); «Нужна доставка» → the zone."""
     from . import bot_setup
     co = d["state"].get("co") or {}
     if value == "ship":
         co.update(how="ship", step="zone", point=0)
         co.pop("mount", None)
+        co.pop("address", None)                                 # «Изменить получение»: the address of the delivery is asked again
         zones = bot_setup.zones(conn)
         return [{"text": "Куда доставить? Выберите зону:\n" + "\n".join("• %s — %s ₽" % (n, bot_setup.money(p)) for n, p in zones),
                  "buttons": [[("%s — %s ₽" % (n, bot_setup.money(p)), "z:%d" % i)] for i, (n, p) in enumerate(zones)] + [cancel_row()]}]
     co["how"] = "pick"
     co.pop("zone", None)
-    return _ask_point(conn, d)
+    return _ask_point(conn, d, items)
 
 
 def pick_zone(conn, d: dict, value: str, items: dict) -> List[bot.Out]:
@@ -198,26 +201,27 @@ def _after_point(conn, d: dict, items: Optional[dict]) -> List[bot.Out]:
     return collect_contacts(conn, d, items)
 
 
-def _ask_point(conn, d: dict) -> List[bot.Out]:
+def _ask_point(conn, d: dict, items: Optional[dict] = None) -> List[bot.Out]:
     co = d["state"]["co"]
     found = points(conn)
     if len(found) <= 1:                                         # one point (or none: the manager tells): nothing to choose
         co["point"] = found[0]["id"] if found else 0
-        return _after_point(conn, d, None)
+        return _after_point(conn, d, items)
     co["step"] = "point"
     lines = ["• " + _point_line(p) for p in found]
     return [{"text": "Где удобно забрать заказ?\n" + "\n".join(lines),
              "buttons": [[(p["name"][:30], "p:%d" % p["id"])] for p in found] + [cancel_row()]}]
 
 
-def pick_point(conn, d: dict, value: str) -> List[bot.Out]:
+def pick_point(conn, d: dict, value: str, items: Optional[dict] = None) -> List[bot.Out]:
+    """`items`: the catalog, for the summary when the contacts are known already («Изменить точку»)."""
     co = d["state"].get("co") or {}
     if not value.isdigit() or _point(conn, int(value)) is None:
-        return _ask_point(conn, d)
+        return _ask_point(conn, d, items)
     co["point"] = int(value)
     from . import bot_setup
     lead = point_out(conn, _point(conn, co["point"])) if bot_setup.on(conn, "ahead") else []
-    return lead + _after_point(conn, d, None)
+    return lead + _after_point(conn, d, items)
 
 
 def _ask_name(d: dict) -> List[bot.Out]:
@@ -303,7 +307,46 @@ def summary(conn, d: dict, items: dict, lead: str = "") -> List[bot.Out]:
         lines.append("Столько может не оказаться в наличии — менеджер уточнит.")
     lines += receive_lines(conn, co)
     lines += ["Имя: " + co["name"], "Телефон: " + clients.display(d["phone"]), "", CONFIRMED]
-    return [{"text": "\n".join(lines), "buttons": [[("✅ Подтвердить", "ok:" + co["token"])]] + edit_rows(conn, d)}]
+    return [{"text": "\n".join(lines), "buttons": [[("✅ Подтвердить", "ok:" + co["token"])]] + change_rows(conn) + edit_rows(conn, d)}]
+
+
+def change_rows(conn) -> List[List[tuple]]:
+    """«Изменить кол-во» / «Изменить точку» («Изменить получение» with the delivery) under the summary of an order (the switch «orders_more»);
+    one point and no delivery — nothing to change there."""
+    from . import bot_setup
+    if not bot_setup.on(conn, "orders_more"):
+        return []
+    row = [("Изменить кол-во", "ed:qty")]
+    if bot_setup.on(conn, "delivery"):
+        row.append(("Изменить получение", "ed:how"))
+    elif len(points(conn)) > 1:
+        row.append(("Изменить точку", "ed:point"))
+    return [row]
+
+
+def edit(conn, d: dict, value: str, items: dict) -> List[bot.Out]:
+    """A button «Изменить …» of the summary: back to that step, the name, the phone and the rest kept (the summary comes again after it)."""
+    from . import bot_setup
+    co = d["state"].get("co") or {}
+    if co.get("step") != "confirm" or co.get("flow") == "partner" or not bot_setup.on(conn, "orders_more"):
+        return [{"text": "Эта кнопка устарела.", "menu": True}]
+    tire = _tire(items, co)
+    if tire is None:
+        return _gone(d["state"])
+    co.pop("token", None)                                       # the old «Подтвердить» is out of date
+    if value == "qty":
+        co.update(step="qty", edit="qty")
+        buttons = [("2 шт", "q:2"), ("4 шт", "q:4")]
+        if bot_setup.on(conn, "ahead"):
+            buttons.reverse()
+        return [{"text": "%s\nЦена: %s ₽ за 1 шт.\n\nСколько штук нужно?" % (tire["title"], _money(tire["offer"]["price"])),
+                 "buttons": [buttons + [("Другое", "q:other")], cancel_row()]}]
+    if value == "how" and bot_setup.on(conn, "delivery"):
+        co["step"] = "how"
+        return [{"text": "Как удобно получить заказ?", "buttons": [[("Заберу на точке", "dl:pick"), ("Нужна доставка", "dl:ship")], cancel_row()]}]
+    if value == "point":
+        return _ask_point(conn, d, items)
+    return summary(conn, d, items)
 
 
 def edit_rows(conn, d: dict) -> List[List[tuple]]:
@@ -329,7 +372,7 @@ def receive_lines(conn, co: dict) -> List[str]:
 def change_phone(d: dict, conn=None) -> List[bot.Out]:
     co = d["state"].get("co")
     if not co or co.get("step") != "confirm":
-        return [{"text": "Нажмите «Подобрать шины», чтобы оформить заказ.", "menu": True}]
+        return [{"text": "%s, чтобы оформить заказ." % (bot.pick_hint(conn) if conn is not None else "Нажмите «Подобрать шины»"), "menu": True}]
     from . import bot_contacts
     if conn is not None and bot_contacts.on(conn, d):
         return bot_contacts.change_phone(conn, d)
@@ -359,7 +402,7 @@ def confirm(conn, d: dict, token: str, items: dict, now: str) -> List[bot.Out]:
                  "menu": True}]
     co = state.get("co") or {}
     if co.get("step") != "confirm" or co.get("token") != token:
-        return [{"text": "Эта кнопка устарела. Нажмите «Подобрать шины», чтобы оформить заказ заново.", "menu": True}]
+        return [{"text": "Эта кнопка устарела. %s, чтобы оформить заказ заново." % bot.pick_hint(conn), "menu": True}]
     if over_limit(conn, d, now):
         state.pop("co", None)
         return [{"text": LIMIT_TEXT, "menu": True}]
@@ -430,8 +473,11 @@ def make(conn, d: dict, found: tuple, co: dict, now: str) -> int:
         from . import site_api
         site_api.add_notices(conn, card_id, [{"channel": d["transport"], "status": "accepted", "delivered": True, "at": now}], now,
                              source="bot", author="bot")
-        critical.note(conn, bot.recipients(conn), "Заказ из бота %s №%d: %s — %s, %d шт. Откройте заказ и подтвердите с покупателем." % (
-            where, card_id, co["name"] + ", " + clients.display(d["phone"]), tire["title"], qty), now)
+        told = "Заказ из бота %s №%d: %s — %s, %d шт. Откройте заказ и подтвердите с покупателем." % (
+            where, card_id, co["name"] + ", " + clients.display(d["phone"]), tire["title"], qty)
+        critical.note(conn, bot.recipients(conn), told, now)
+        from . import bot_ask                                   # the people of the bot's requests in Telegram too (switch «staff», on)
+        bot_ask.queue(conn, d, "🛒 " + told, now, kind="order", ref=card_id, bell="")
         store.write_audit(conn, now, "bot", "bot_order", {"order": card_id, "dialog": d["id"], "goods": tire["id"], "qty": qty})
     except Exception:                                           # the bell and the journal never take the order back
         conn.rollback()
@@ -451,8 +497,11 @@ def mine(conn, d: dict) -> List[bot.Out]:
         "SELECT c.id FROM order_card c WHERE c.id IN (SELECT order_id FROM bot_order WHERE dialog_id = ? AND order_id > 0 "
         "UNION SELECT order_id FROM bot_message WHERE dialog_id = ? AND order_id > 0) ORDER BY c.id DESC LIMIT ?", (d["id"], d["id"], SHOWN))]
     if not ids:
-        return [{"text": "Заказов из этого чата пока нет. Нажмите «Подобрать шины», чтобы выбрать.", "menu": True}]
-    blocks = []
+        return [{"text": "Заказов из этого чата пока нет. %s, чтобы выбрать." % bot.pick_hint(conn), "menu": True}]
+    from . import bot_setup
+    more = bot_setup.on(conn, "orders_more")
+    ask = bot_setup.on(conn, "ask")
+    blocks, rows = [], []
     for order_id in ids:
         row = conn.execute("SELECT c.created_at, c.point_id FROM order_card c WHERE c.id = ?", (order_id,)).fetchone()
         status = site_api.buyer_status(conn, order_id)
@@ -467,7 +516,67 @@ def mine(conn, d: dict) -> List[bot.Out]:
         if point and status not in ("cancelled", "done"):
             lines.append(("Можно забирать: " if status == "ready" else "Пункт выдачи: ") + _point_line(point))
         blocks.append("\n".join(lines))
-    return [{"text": "Ваши заказы:\n\n" + "\n\n".join(blocks) + "\n\nВопросы по заказу — нажмите «Связаться».", "menu": True}]
+        if more and status not in ("cancelled", "done") and len(rows) < ACTIVE_ROWS:     # «Маршрут / Вопрос по заказу / Отменить»
+            row = []
+            url = route_url(point)
+            if url:
+                row.append(("Маршрут №%d" % order_id, url))
+            if ask:
+                row.append(("Вопрос №%d" % order_id, "oq:%d" % order_id))
+            row.append(("Отменить №%d" % order_id, "ox:%d" % order_id))
+            rows.append(row)
+    out = {"text": "Ваши заказы:\n\n" + "\n\n".join(blocks) + ("" if rows and ask else "\n\nВопросы по заказу — нажмите «Связаться»."),
+           "menu": True}
+    if rows:
+        out["buttons"] = rows
+    return [out]
+
+
+ACTIVE_ROWS = 5
+
+
+def active_order(conn, d: dict, value: str) -> int:
+    """The order of «Вопрос №…» / «Отменить №…» when it is this chat's and still active; 0 — not."""
+    from . import site_api
+    if not str(value).isdigit():
+        return 0
+    order_id = int(value)
+    mine_ = conn.execute("SELECT 1 FROM bot_order WHERE dialog_id = ? AND order_id = ? UNION SELECT 1 FROM bot_message WHERE dialog_id = ? "
+                         "AND order_id = ? LIMIT 1", (d["id"], order_id, d["id"], order_id)).fetchone()
+    if not mine_ or site_api.buyer_status(conn, order_id) in ("cancelled", "done", ""):
+        return 0
+    return order_id
+
+
+def order_question(conn, d: dict, value: str) -> List[bot.Out]:
+    """«Вопрос №…»: the next text goes to the manager with the number of the order (bot_ask through bot._text)."""
+    from . import bot_setup
+    order_id = active_order(conn, d, value)
+    if not order_id or not bot_setup.on(conn, "orders_more") or not bot_setup.on(conn, "ask"):
+        return [{"text": "Эта кнопка устарела. Откройте «Мои заказы» ещё раз.", "menu": True}]
+    d["state"]["ask"] = 1
+    d["state"]["ask_order"] = order_id
+    return [{"text": bot_setup.text(conn, "order_ask")}]
+
+
+def cancel_ask(conn, d: dict, value: str, sure: bool, now: str) -> List[bot.Out]:
+    """«Отменить №…»: asked once more, then a request to the manager (bot_ask 'cancel' + the bell). The bot never cancels the order itself;
+    a request already passed is not passed again."""
+    from . import bot_ask, bot_setup
+    order_id = active_order(conn, d, value)
+    if not order_id or not bot_setup.on(conn, "orders_more"):
+        return [{"text": "Эта кнопка устарела. Откройте «Мои заказы» ещё раз.", "menu": True}]
+    if bot_ask.asked_cancel(conn, d["id"], order_id):
+        return [{"text": bot_setup.text(conn, "cancel_again"), "menu": True}]
+    if not sure:
+        return [{"text": "Заказ №%d. %s" % (order_id, bot_setup.text(conn, "cancel_sure")),
+                 "buttons": [[("Да, передать", "oxy:%d" % order_id), ("Нет", "oxn:%d" % order_id)]]}]
+    where = bot.TRANSPORTS.get(d["transport"], d["transport"])
+    bot_ask.queue(conn, d, "", now, kind="cancel", ref=order_id,
+                  bell="Покупатель просит отменить заказ №%d (бот %s, %s). Бот заказ не отменял — свяжитесь с покупателем." % (
+                      order_id, where, bot_ask.who(d)))
+    store.write_audit(conn, now, "bot", "bot_cancel_ask", {"order": order_id, "dialog": d["id"]})
+    return [{"text": bot_setup.text(conn, "cancel_done"), "menu": True}]
 
 
 def _day(at: str) -> str:

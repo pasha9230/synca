@@ -7,8 +7,8 @@ from pathlib import Path
 
 from flask import current_app, g, make_response, render_template, request
 
-from .. import users, whatsnew
-from .common import current_user, get_conn, now_iso
+from .. import whatsnew
+from .common import current_user, get_conn, now_iso, role_names
 from .routes_design import office_page, point_page
 
 log = logging.getLogger(__name__)
@@ -36,7 +36,7 @@ def register(app) -> None:
     def whatsnew_page():
         conn, user = get_conn(), current_user()
         role, shown, on = user["role"], updates(), whatsnew.flags(conn)
-        values = {"updates": whatsnew.for_role(shown, role, on), "sees_all": role in whatsnew.SEES_ALL, "role_names": users.ROLES,
+        values = {"updates": whatsnew.for_role(shown, role, on), "sees_all": role in whatsnew.SEES_ALL, "role_names": role_names(),
                   "point": role == "point", "client": role == "client"}
         if role == "client":
             from .. import shop_cart

@@ -9,7 +9,7 @@ from panel_helpers import login, post
 from test_shop import make_shop, page, prices
 from test_shop_cart import add, checkout, keys, second_client
 from tires_sync import order_points, shop_cart, users
-from helpers import no_chat_csp, no_chat_script
+from helpers import no_catalog_script, no_chat_csp, no_chat_script, own_script_csp
 
 STRICT = "default-src 'none'"
 
@@ -40,7 +40,7 @@ def test_a_row_in_the_cart_says_so(tmp_path):
     app, client, conn, _ = make_shop(tmp_path)
     add(client, keys(page(client))[0], qty="4")
     html = page(client)
-    assert "в корзине: 4 шт." in html and ">Ещё</span></button>" in html                  # the cart button with its icon (2026-11-10)
+    assert "В корзине: 4 шт<svg" in html and 'title="Ещё в корзину"' in html and html.count("shop-buy-btn is-in") == 1       # the button itself says it (2026-12-26)
 
 
 def test_the_profile_keeps_the_name_the_phone_and_the_address_and_the_checkout_offers_them(tmp_path):
@@ -88,7 +88,11 @@ def test_every_page_of_the_client_has_the_strict_frame(tmp_path):
     for url in ("/shop", "/shop?v=tiles", "/shop/cart", "/shop/orders", "/shop/profile"):
         response = client.get(url)
         csp = response.headers["Content-Security-Policy"]
-        assert STRICT in csp and "script-src" not in no_chat_csp(csp) and "<script" not in no_chat_script(response.get_data(as_text=True)), url
+        body = no_chat_script(response.get_data(as_text=True))
+        if url.startswith("/shop?") or url == "/shop":            # the catalog: its one own file (the sum of «В корзину», 2026-12-26)
+            assert STRICT in csp and own_script_csp(csp) and "<script" not in no_catalog_script(body), url
+        else:
+            assert STRICT in csp and "script-src" not in no_chat_csp(csp) and "<script" not in body, url
     r = post(client, "/shop/profile", "tok", name="x", phone="1", address="г")
     assert STRICT in r.headers["Content-Security-Policy"]
 

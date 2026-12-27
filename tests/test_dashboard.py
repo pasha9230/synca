@@ -313,6 +313,7 @@ def test_the_summary_in_telegram_goes_to_the_owners_of_the_bell_only(tmp_path, a
     order_notify.set_user_chat(conn, "manager1", "666", "2026-10-21T10:00:00", "owner")
     order_notify.set_user_chat(conn, "zaman", "888", "2026-10-21T10:00:00", "owner")
     if not active:
+        users.add_user(conn, "boss2", PASSWORD, "2026-10-21T10:00:00")          # the last administrator is never switched off (users._keep_an_owner, 2026-12-26)
         users.set_active(conn, "zaman", False, "2026-10-21T10:00:00", "owner")
     conn.commit()
     daily_summary.set_on(conn, True, "2026-10-21T10:00:00", "owner")

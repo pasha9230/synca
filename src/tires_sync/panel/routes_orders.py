@@ -22,7 +22,7 @@ from .. import order_channel
 from .. import message_texts, onboarding_texts, order_autosend, order_bulk, order_chain, order_cleanup, order_intercity, order_merge as order_merge_store, order_notes, order_notify, order_oth, oth_sale, oth_storage, oth_swap, point_arrival, point_log, user_prefs
 from .. import chat_deals as deals, chats as chats_store, connections, economics, order_alerts, order_supplier, order_offers, order_placed, order_report, order_search, order_sheet, order_wait, orders_export, point_payouts, users as panel_users, order_engine as engine, order_manager as manager, order_points as points, order_rules as rules, order_templates as templates, orders, orders_list, sales as sales_store, terms as terms_store, trash, vk_point_fix, vk_send, webmim_cabinet, webmim_create, webmim_match
 from .. import point_cash, webmim_orders
-from . import economics_view, export_view, service, texts
+from . import chat_drafts, economics_view, export_view, service, texts
 from .common import author, can, can_post, current_user, get_conn, has_right, sees, login_required, now, now_iso, own_point, point_account, safe_path
 from .routes_design import office_new, office_page
 from .routes_main import context
@@ -1992,7 +1992,7 @@ def register(app) -> None:
             (a["name"] for a in connections.list_accounts(conn) if a["id"] == chat["account_id"]), "")
         return {"chat": chat, "messages": chats_store.thread(conn, chat), "can_send": any(ch["id"] == chat["id"] for ch in sendable),
                 "sig": chats_store.signature(conn, chat["id"]), "reply_token": secrets.token_hex(12), "image_token": secrets.token_hex(12),
-                "draft": session.get("draft_%d" % chat["id"], "")}
+                **chat_drafts.of_chat(chat["id"])}
 
     def wait_form_texts(conn, card, sendable, titles) -> dict:
         """{title: words} of the forms «Позиция появилась» / «Есть аналоги» / «поставьте цену» of the pending tasks `titles`: those the message by

@@ -8,7 +8,7 @@ import secrets
 from datetime import datetime, timedelta
 from functools import wraps
 
-from flask import abort, current_app, flash, g, redirect, request, session
+from flask import abort, current_app, flash, g, has_app_context, redirect, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 from markupsafe import Markup
 
@@ -360,6 +360,8 @@ def session_valid() -> bool:
     from .. import users_admin
     sid = session.get("sid")
     row = users_admin.session_row(conn, sid)
+    if sid and row is None:                                            # a mark without its row opens nothing: every sign-in with a mark wrote
+        return False                                                   # the row (users_admin.signed_in), so the row was cleaned as too old
     if row and row["ended"]:                                           # «Завершить» of this one session («Пользователи → Входы»), or idle:
         if row["ended_by"] == users_admin.IDLE:                        # another request of the same tab was the first to see it
             g.idle_out = _policy(conn)["days"]
@@ -524,9 +526,10 @@ for _section, _endpoints in {
               "b2b_referrals_page", "b2b_referral_settings_save", "b2b_referral_order", "b2b_referral_bind",   # «Передаёт»
               "b2b_referral_nothing", "b2b_referral_level_save", "b2b_referral_pay", "b2b_referral_undo",   # (b2b_referral, 2026-12-08)
               "b2b_settings_page", "b2b_settings_save", "b2b_stock_save", "b2b_rec_save", "b2b_made_save",   # «B2B → Настройки»: the phone of the client's panel (2026-12-08)
-              "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_save", "settings_role_remove",
+              "settings_roles_page", "settings_role_create", "settings_role_page", "settings_role_remove",
               "settings_user_perms_page", "settings_user_perms_save",   # «Роли и права» (routes_roles): the built-in owner only
-              "settings_roles_table", "settings_roles_like", "settings_roles_reset",   # the table «роль × функция» (2026-12-11)
+              "settings_roles_table", "settings_roles_like", "settings_roles_reset",   # the rights of a role (2026-12-11)
+              "settings_roles_person", "settings_roles_rename", "settings_roles_undo", "settings_roles_hide", "settings_roles_show",   # (2026-12-26)
               "points_history", "history_points",       # «История → Точки» (and its old address): the owner and the partner only
               "system_status"),                         # «История → Состояние системы» (system_status, 2026-12-24): the same
     "self": ("account_password_page", "account_password", "orders_list_columns",     # «Колонки» of the list of orders: one's own setting
@@ -556,7 +559,7 @@ for _section, _endpoints in {
              "shop_share_new", "shop_share_create", "shop_shares_page", "shop_share_revoke", "shop_share_phone", "shop_prices_page", "shop_prices_save", "shop_requests_page", "shop_request_status", "shop_request_order", "shop_calc",
              "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",   # «Выдача», «Доход» (2026-12-10); «Поделиться», «Управление ценами», «Заявки покупателей» (2026-12-08)
              "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo",                                  # «Диски» (b2b_wheels, 2026-12-17)
-             "shop_company_page", "shop_point_switch", "shop_refer_page"),                                                         # «Мои точки» of the owner of a B2B company (b2b_groups, 2026-12-25)
+             "shop_company_page", "shop_point_switch", "shop_refer_page", "shop_look_page", "shop_look_save"),                                                         # «Мои точки» of the owner of a B2B company (b2b_groups, 2026-12-25)
 }.items():
     for _endpoint in _endpoints:
         SECTION_OF[_endpoint] = _section
@@ -844,7 +847,7 @@ CLIENT_PAGES = frozenset({"shop_page", "shop_photo", "account_password_page", "a
                           "shop_issue_page", "shop_issue_action", "shop_income_page", "shop_income_cash",
                           "shop_export_file", "shop_orders_export",
                           "shop_wheels_page", "shop_wheels_cart_add", "shop_wheels_photo",
-                          "shop_company_page", "shop_point_switch", "shop_refer_page"}) | MSGR_CLIENT_PAGES          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
+                          "shop_company_page", "shop_point_switch", "shop_refer_page", "shop_look_page", "shop_look_save"}) | MSGR_CLIENT_PAGES          # «Выгрузить» of the client (export_any, 2026-12-10): its own rows
 # the driver (the owner 2026-12-17): his own panel, his own password and «Что нового», nothing else
 DRIVER_PAGES = DRIVER_OWN_PAGES | frozenset({"account_password_page", "account_password", "tour_done", "tour_again", "whatsnew_page"})
 # «CRM» is not the point's (the owner 2026-10-29: hidden; before, its own part of a client, 2026-10-26)
@@ -852,6 +855,15 @@ DRIVER_PAGES = DRIVER_OWN_PAGES | frozenset({"account_password_page", "account_p
 VIEW_POSTS = frozenset({"chats_refresh"})
 # a POST that «смотреть» of its section opens to anyone: the handler checks the right of the switch's own form (modules_hub, 2026-12-12)
 HUB_POSTS = frozenset({"settings_modules_switch"})
+
+
+def role_names() -> dict:
+    """{key: name} of the built-in roles as the administrator named them («Роли и права»); outside a page: the names of the system."""
+    if not has_app_context():
+        return users.ROLES
+    if "role_names" not in g:
+        g.role_names = roles.builtin_names(get_conn())
+    return g.role_names
 
 
 def current_user() -> dict:

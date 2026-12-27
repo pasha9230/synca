@@ -12,5 +12,5 @@
 <div class="flash flash--warn" id="chats-offline" role="status" hidden><div class="flash-text">Нет связи с панелью: новые сообщения сейчас не приходят. Проверьте интернет и <a href="">обновите страницу</a> (если вход истёк, панель попросит войти).</div></div>
 <div class="chat-thread order-chat-thread">{% with current=order_chat.chat, messages=order_chat.messages %}{% include "_chat_thread.html" %}{% endwith %}</div>
 {% set keep %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="to" value="order">{% endset %}
-{% with current=order_chat.chat, sends=[], can_send=order_chat.can_send, reply_token=order_chat.reply_token, image_token=order_chat.image_token, draft=order_chat.draft, composer_id="order-chat", composer_back="/orders/%d#order-chat"|format(c.id) %}{% include "_chat_composer.html" %}{% endwith %}
+{% with current=order_chat.chat, sends=[], can_send=order_chat.can_send, reply_token=order_chat.reply_token, image_token=order_chat.image_token, draft=order_chat.draft, unsent=order_chat.unsent, composer_id="order-chat", composer_back="/orders/%d#order-chat"|format(c.id) %}{% include "_chat_composer.html" %}{% endwith %}
 </div>{% else %}<div class="small muted chat-last">{{ ch.last_text }}</div>{% endif %}</div>{% endfor %}
