@@ -93,6 +93,8 @@ _MONEY_TEXTS = {
     "sales_terms_recount": ("profit", lambda d: "Пересчёт продаж с 01.12 (бренды со скидкой — только ЁЖ): продаж %s" % _count(d.get("rows") or [])),
     "sales_terms_recount_undo": ("profit", lambda d: "Отменён пересчёт продаж (запись журнала №%s): продаж %s, пропущено %s" % (
         d.get("audit_id", "?"), _count(d.get("rows") or []), _count(d.get("skipped") or []))),
+    "points_late_counted": ("profit", lambda d: "Деление прибыли: %s" % (d.get("reason") or "?")),
+    "points_late_undone": ("profit", lambda d: "Деление прибыли, корректировка отменена: %s" % (d.get("reason") or "?")),
     "calc_terms_general_ezh": ("bonus", lambda d: "ЕЖ для всех товаров: изменён, действует с %s" % d.get("с", "?")),
     "calc_terms_general_ezh_undo": ("bonus", lambda d: "Отменено: ЕЖ для всех товаров с %s" % d.get("с", "?")),
     "calc_term_added": ("bonus", lambda d: "Условия расчёта: %s, с %s" % (d.get("brand_key", "?"), d.get("valid_from", "?"))),
@@ -196,6 +198,12 @@ def _audit_text(entry: dict) -> str:
         return "Отменено: ЕЖ для всех товаров %s %% с %s" % (d.get("pct", "?"), d.get("с", "?"))
     if action == "calc_terms_moved":
         return "Условия поставщика из «Юнит-экономики» перенесены в «Условия расчёта»: строк %s, записано %s" % (d.get("rows", "?"), d.get("written", "?"))
+    if action in ("points_late_counted", "points_late_undone"):         # 2026-12-26: finance_split.count_points_late
+        amount = d.get("amount") if isinstance(d.get("amount"), (int, float)) else 0
+        return "%s: %s — %s%s ₽, корректировка от %s" % (
+            "Деление прибыли" if action == "points_late_counted" else "Деление прибыли, корректировка отменена", d.get("reason") or "?",
+            "−" if amount < 0 else "", ("{:,.2f}".format(abs(amount))).rstrip("0").rstrip(".").replace(",", " "),
+            ".".join(reversed(str(d.get("day") or "?").split("-"))))
     if action == "sales_terms_recount":
         return "Пересчёт продаж с 01.12 (бренды со скидкой — только ЁЖ): продаж %d, прибыль %s → %s ₽" % (
             len(d.get("rows") or []), d.get("было", "?"), d.get("станет", "?"))

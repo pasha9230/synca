@@ -17,6 +17,7 @@
 <p class="small muted">Исправить что-то в закрытом периоде можно только корректировкой следующего периода («Деление прибыли → Корректировки»).</p>
 </div></section>
 {% endif %}
+{% include "_points_late.html" %}
 <form method="get" action="/finance/close#step-match" class="card card-body row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap;margin-bottom:var(--s-4)" data-close-form>
 <label class="field"><span class="label">С</span><input class="input" type="date" name="from" value="{{ w.start }}"></label>
 <label class="field"><span class="label">По</span><input class="input" type="date" name="to" value="{{ w.end }}"></label>

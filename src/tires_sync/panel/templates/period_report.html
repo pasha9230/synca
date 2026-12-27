@@ -95,7 +95,7 @@
 <span class="small muted">{% if not can_close %}Период ещё не закончился.{% elif open_n %}Сначала разберите «Требует решения» ({{ open_n }}).{% elif r.split_error %}Раздел прибыли не посчитан.{% else %}Фиксирует раздел прибыли (как «Закрыть период» в «Разделе прибыли») и этот отчёт. Неделя на стыке месяцев закрывается двумя частями по границе месяца; месяц из уже закрытых недель — их сводка.{% endif %}</span></form>{% endif %}
 
 <section class="card" style="margin-bottom:var(--s-4)" data-report-fixes><div class="card-head"><h3>Корректировки</h3><span class="sub">исправления закрытого периода в следующих</span></div><div class="card-body">
-{% if fixes %}<ul class="small">{% for a in fixes %}<li>{{ a.day|day }} · аккаунт {{ a.account }} · {{ a.amount|money }} · {{ a.reason }}</li>{% endfor %}</ul>{% else %}<p class="small muted">Корректировок этого периода нет.</p>{% endif %}
+{% if fixes %}<ul class="small">{% for a in fixes %}<li>{{ a.day|day }} · {% if a.account == "@points" %}точкам (все каналы){% else %}аккаунт {{ a.account }}{% endif %} · {{ a.amount|money }} · {{ a.reason }}</li>{% endfor %}</ul>{% else %}<p class="small muted">Корректировок этого периода нет.</p>{% endif %}
 <p class="small">Добавить — в <a href="/finance/split">«Разделе прибыли» → «Корректировки»</a> датой после конца периода, с выбором «Исправляет период».</p></div></section>
 
 <section class="card" style="margin-bottom:var(--s-4)" data-report-history><div class="card-head"><h3>История отчётов</h3></div><div class="card-body table-x">

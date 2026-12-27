@@ -27,6 +27,7 @@
 {% if snapshot %}Ниже — расчёт на момент закрытия.{% else %}<a href="/finance/split/period/{{ closed.id }}">Расчёт на момент закрытия</a>.{% endif %}
 {% if has_right("export_finance") %}<a class="btn btn--primary btn--xs" href="/finance/split/period/{{ closed.id }}/act.xlsx" data-act-link>Скачать акт (.xlsx)</a>{% endif %}
 <div class="small muted">Правки расходов и записей этого периода запрещены. Исправление — корректировкой следующего периода.</div></div></section>{% endif %}
+{% include "_points_late.html" %}
 {% if error %}<div class="card card-body text-err" style="margin-bottom:var(--s-4)" data-split-error>{{ error }}</div>{% endif %}
 {% if result %}
 {% set accs = result.accounts %}
@@ -105,7 +106,7 @@
 {% if not snapshot %}
 <h2 id="split-records" style="margin:var(--s-5) 0 var(--s-3)">Корректировки и импорт</h2>
 <section class="card" style="margin-bottom:var(--s-4)" data-split-adjusts><div class="card-head"><h3>Корректировки</h3><span class="help-q" tabindex="0" data-tip="Ошибка в закрытом периоде исправляется здесь: сумма ± к чистой прибыли канала в текущем периоде, с причиной; запись видна в журнале.">?</span></div><div class="card-body">
-{% if adjusts %}<ul class="small">{% for a in adjusts %}<li>{{ a.day|day }} · {{ a.account }} · {{ a.amount|money }} · {{ a.reason }}{% if post_ok %} <form method="post" action="/finance/split/adjust/{{ a.id }}/delete" class="inline" data-once data-confirm-title="Удалить корректировку?" data-confirm="{{ a.day|day }} · {{ a.account }} · {{ a.amount|money }} · {{ a.reason }}. Прибыль пересчитается без этой суммы." data-confirm-ok="Удалить" data-confirm-danger>{{ csrf }}<button class="btn btn--secondary btn--xs">Удалить</button></form>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="small muted">В периоде корректировок нет.</p>{% endif %}
+{% if adjusts %}<ul class="small">{% for a in adjusts %}{% set who = "точкам (все каналы)" if a.account == "@points" else a.account %}<li>{{ a.day|day }} · {{ who }} · {{ a.amount|money }} · {{ a.reason }}{% if post_ok %} <form method="post" action="/finance/split/adjust/{{ a.id }}/delete" class="inline" data-once data-confirm-title="Удалить корректировку?" data-confirm="{{ a.day|day }} · {{ who }} · {{ a.amount|money }} · {{ a.reason }}. Прибыль пересчитается без этой суммы." data-confirm-ok="Удалить" data-confirm-danger>{{ csrf }}<button class="btn btn--secondary btn--xs">Удалить</button></form>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="small muted">В периоде корректировок нет.</p>{% endif %}
 {% set chans = data.channels|rejectattr("hidden")|list %}
 {% if post_ok and chans %}<form method="post" action="/finance/split/adjust" class="row" style="gap:var(--s-3);align-items:flex-end;flex-wrap:wrap" data-once>{{ csrf }}
 <label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ today if start <= today <= end else end }}" required></label>
