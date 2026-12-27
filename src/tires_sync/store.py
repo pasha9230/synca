@@ -1301,6 +1301,13 @@ CREATE TABLE IF NOT EXISTS bot_message (
 );
 CREATE INDEX IF NOT EXISTS bot_message_dialog ON bot_message (dialog_id, id);
 CREATE TABLE IF NOT EXISTS bot_seen (transport TEXT NOT NULL, update_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (transport, update_id));
+-- bot_inbox (bot_inbox.py, 2026-12-26): an incoming update of a bot's webhook kept until answered — state new / busy (taken, taken_at)
+-- / done / skipped (given up: the journal and the bell); body: the update's JSON, removed once done or skipped. New table only.
+CREATE TABLE IF NOT EXISTS bot_inbox (
+    transport TEXT NOT NULL, update_id TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'new',
+    taken_at TEXT NOT NULL DEFAULT '', tries INTEGER NOT NULL DEFAULT 0, done_at TEXT NOT NULL DEFAULT '', PRIMARY KEY (transport, update_id)
+);
+CREATE INDEX IF NOT EXISTS bot_inbox_state ON bot_inbox (state, at);
 -- bot_order (bot_order.py, the owner 2026-12-10): an order the buyer confirmed in the bot — token: the button «Подтвердить» pressed (one
 -- order a token: a second press finds it), order_id 0 while it is being made; told: the last step the buyer was told in the bot
 -- (bot_notify: 0 принят, 1 оформлен у поставщика, 2 на точке, 3 выдан), tries: the failed tries of the next step. New table only.
@@ -1359,6 +1366,8 @@ CREATE TABLE IF NOT EXISTS delivery_money (
     amount REAL NOT NULL, way TEXT NOT NULL, at TEXT NOT NULL, author TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS delivery_press (token TEXT PRIMARY KEY, at TEXT NOT NULL);
+-- form_press: the keys of the money forms already written (form_once): the same form sent twice writes once; `mark`: the hash of what was sent; kept for 7 days.
+CREATE TABLE IF NOT EXISTS form_press (token TEXT PRIMARY KEY, mark TEXT NOT NULL DEFAULT '', at TEXT NOT NULL);
 """
 
 
@@ -1717,6 +1726,12 @@ def _migrate(conn) -> None:
     _add_column(conn, "bot_order", "cancel_told", "INTEGER NOT NULL DEFAULT 0")
     conn.execute("CREATE TABLE IF NOT EXISTS bot_ask (id INTEGER PRIMARY KEY AUTOINCREMENT, dialog_id INTEGER NOT NULL, at TEXT NOT NULL, "
                  "text TEXT NOT NULL, sent_at TEXT NOT NULL DEFAULT '', tries INTEGER NOT NULL DEFAULT 0)")
+    # The owner 2026-12-26 (bot_ask.py): the same queue carries the new order and the partner's request of the bot (kind 'order' / 'lead', ref —
+    # the order or the request), the buyer's request to cancel an order ('cancel', ref — the order) and a photo of the buyer ('photo', file —
+    # Telegram's file_id); 'q' — a question as before. Откат: the code back; the columns stay unread.
+    _add_column(conn, "bot_ask", "kind", "TEXT NOT NULL DEFAULT 'q'")
+    _add_column(conn, "bot_ask", "ref", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "bot_ask", "file", "TEXT NOT NULL DEFAULT ''")
     # The contacts of the bot (bot_contacts.py, the owner 2026-12-25, variant Б): bot_consent — the consent a buyer gave with his number (the
     # dialog, when, the version of the consent's text, how: contact — the button, typed — written by hand); bot_tip — the dialogs told the
     # advice after the issue (once a dialog). Откат: the code back; the tables stay unread.
@@ -2053,13 +2068,15 @@ def actor(login: str) -> str:
     return (g.get("acting_author") or {}).get(login, login) if has_app_context() else login
 
 
-def write_audit(conn, at: str, author: str, action: str, detail: dict) -> None:
+def write_audit(conn, at: str, author: str, action: str, detail: dict, commit: bool = True) -> None:
+    """`commit` False: a part of a bigger write, its caller commits."""
     author = actor(author)
     conn.execute(
         "INSERT INTO audit (at, author, action, detail) VALUES (?,?,?,?)",
         (at, author, action, json.dumps(detail, ensure_ascii=False)),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 SYSTEM_AUTHORS = ("system", "cli", "server")

@@ -229,22 +229,29 @@ def _owner_client(app):
     return client
 
 
+def _role_form(role_id, sections, rights) -> dict:
+    """The form of one role as the page sends it («Сохранить», 2026-12-26)."""
+    key = "r%d" % role_id
+    form = {"csrf": "tok", "m": key}
+    form.update({"m.%s.s.%s" % (key, s): str(lv) for s, lv in sections.items()})
+    form.update({"m.%s.r.%s" % (key, r): "1" for r in rights})
+    return form
+
+
 def test_an_own_role_is_a_copy_then_its_ticks_open_and_close_pages(tmp_path):
     app = make_app(tmp_path)
     conn = conn_of(app)
     owner = _owner_client(app)
     page = owner.post("/settings/roles/new", data={"csrf": "tok", "name": "Старший оператор", "copy_from": "chats"})
-    role_id = int(page.headers["Location"].rsplit("/", 1)[1])
+    role_id = int(page.headers["Location"].rsplit("?role=r", 1)[1])
     row = roles.role_row(conn, role_id)
     assert row["base"] == "chats" and row["perms"] == roles.cap("chats", users.MATRIX["chats"]["sections"], users.MATRIX["chats"]["rights"])
     users.add_user(conn, "ivan", PASSWORD, NOW, role="viewer")
     users.set_role(conn, "ivan", "r%d" % role_id, None, "Иван", NOW, "owner")
     assert users.get_role(conn, "ivan")["role"] == "chats" and users.get_role(conn, "ivan")["role_id"] == role_id
     assert _decision(app, "ivan", "/catalog") == 200
-    form = {"csrf": "tok", "name": "Старший оператор", "r_send": "1", "r_listen": "1", "r_money": "1"}
-    form.update({"s_" + s: str(lv) for s, lv in users.MATRIX["chats"]["sections"].items()})
-    form.update(s_catalog="0", s_analytics="1")
-    assert owner.post("/settings/roles/%d" % role_id, data=form).status_code == 302
+    form = _role_form(role_id, dict(users.MATRIX["chats"]["sections"], catalog=0, analytics=1), ("send", "listen", "money"))
+    assert owner.post("/settings/roles/table", data=form).status_code == 302
     assert _decision(app, "ivan", "/catalog") == 403                  # taken away
     assert _decision(app, "ivan", "/economics") == 200                # given: «Аналитика» with «видеть закупку и прибыль»
     perms = roles.perms_of(conn, "ivan")
@@ -283,10 +290,13 @@ def test_an_own_role_never_gets_users_to_change_and_never_the_shop(tmp_path):
     assert client.post("/users/victim/role", data={"csrf": "tok", "role": "owner"}).status_code == 403
     assert client.post("/users/invite", data={"csrf": "tok", "role": "owner"}).status_code == 403
     assert client.post("/users/almost/role", data={"csrf": "tok", "role": "owner"}).status_code == 403
-    for url in ("/settings/roles", "/settings/roles/%d" % role_id, "/settings/roles/user/victim"):
+    for url in ("/settings/roles", "/settings/roles/%d" % role_id, "/settings/roles?tab=compare", "/settings/roles?tab=journal", "/settings/roles/user/victim"):
         assert client.get(url).status_code == 403, url
     assert client.post("/settings/roles/new", data={"csrf": "tok", "name": "x", "copy_from": "partner"}).status_code == 403
-    assert client.post("/settings/roles/%d" % role_id, data={"csrf": "tok", "name": "y", "s_users": "2"}).status_code == 403
+    assert client.post("/settings/roles/table", data=_role_form(role_id, {"users": 2}, ())).status_code == 403
+    for url in ("rename", "hide", "show", "undo", "table/like", "table/reset", "person/victim", "%d/remove" % role_id):
+        got = client.post("/settings/roles/" + url, data={"csrf": "tok", "key": "chats", "name": "y", "role": "owner", "was": "viewer"})
+        assert got.status_code == 403, url
     assert client.post("/settings/roles/user/victim", data={"csrf": "tok", "s_users": "2"}).status_code == 403
     assert common.NEEDS["connections_account_keys"] == "connections"                  # «Настройка: менять», but the keys: never
     keys = next(r for r in app.url_map.iter_rules() if r.endpoint == "connections_account_keys")
@@ -378,7 +388,10 @@ def test_the_built_in_roles_are_not_changed_nor_removed_and_the_owner_is_not_cop
     with pytest.raises(users.UserError):
         roles.create(conn, "Партнёр", "chats", NOW, "owner")              # the name of a built-in role
     owner = _owner_client(app)
-    assert owner.post("/settings/roles/%d" % builtin_ids[0], data={"csrf": "tok", "name": "x"}).status_code == 404
+    owner.post("/settings/roles/rename", data={"csrf": "tok", "key": "owner", "name": "x"})
+    owner.post("/settings/roles/hide", data={"csrf": "tok", "key": "owner"})
+    owner.post("/settings/roles/table", data={"csrf": "tok", "m": "owner", "m.owner.s.orders": "0"})
+    assert roles.builtin_names(conn) == users.ROLES and roles.role_perms(conn, "owner") == roles._builtin("owner")
     assert owner.post("/settings/roles/%d/remove" % builtin_ids[0], data={"csrf": "tok"}).status_code == 302
     assert conn.execute("SELECT COUNT(*) FROM panel_role WHERE builtin = 1 AND removed = ''").fetchone()[0] == len(users.ROLES)   # 7 with «Водитель» (2026-12-17)
     with pytest.raises(users.UserError):                                 # an own role on the owner: never
@@ -463,10 +476,9 @@ def test_the_journal_of_the_rights_says_who_when_what(tmp_path):
     owner = _owner_client(app)
     owner.post("/settings/roles/new", data={"csrf": "tok", "name": "Кладовщик", "copy_from": "viewer"})
     role_id = conn.execute("SELECT id FROM panel_role WHERE name = 'Кладовщик'").fetchone()[0]
-    form = {"csrf": "tok", "name": "Склад"}
-    form.update({"s_" + s: str(lv) for s, lv in users.MATRIX["viewer"]["sections"].items()})
-    form.update(s_orders="2", r_delete="1")
-    owner.post("/settings/roles/%d" % role_id, data=form)
+    owner.post("/settings/roles/rename", data={"csrf": "tok", "key": "r%d" % role_id, "name": "Склад"})
+    now_on = roles.role_perms(conn, "r%d" % role_id)["rights"]
+    owner.post("/settings/roles/table", data=_role_form(role_id, dict(users.MATRIX["viewer"]["sections"], orders=2), now_on | {"delete"}))
     users.add_user(conn, "kostya", PASSWORD, NOW, role="viewer")
     owner.post("/users/kostya/role", data={"csrf": "tok", "role": "r%d" % role_id, "display_name": ""})
     owner.post("/settings/roles/%d/remove" % role_id, data={"csrf": "tok"})               # refused: a person has it
@@ -474,9 +486,10 @@ def test_the_journal_of_the_rights_says_who_when_what(tmp_path):
     texts = [audit_text(a) for a in entries]
     assert entries[0]["author"] == app.config["AUTHOR"] and all(a["at"] for a in entries)
     assert "Создана роль «Кладовщик» копированием «Наблюдатель»" in texts
-    assert "Роль «Склад» изменена: название «Кладовщик» → «Склад»; Заказы: смотреть → менять; + удалять" in texts
+    assert "Роль «Склад» изменена: название «Кладовщик» → «Склад»" in texts
+    assert "Права роли «Склад»: Заказы: смотреть → менять; + удалять" in texts
     assert "Роль пользователя kostya: Наблюдатель → «Склад» (на основе «Наблюдатель»)" in texts
-    page = owner.get("/settings/roles").get_data(as_text=True)
+    page = owner.get("/settings/roles?tab=journal").get_data(as_text=True)
     assert "Журнал изменений прав" in page and "«Склад» изменена" in page
 
 

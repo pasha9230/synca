@@ -145,7 +145,8 @@ def test_a_period_closed_already_promises_nothing_and_one_closed_ahead_pays_at_o
     own(conn, 400)
     conn.execute("INSERT INTO finance_period (start_day, end_day, result_json, closed_at) VALUES (?, ?, '{}', ?)", (A, TODAY, NOW))
     conn.commit()
-    assert "Возместить водителю" not in owner.get("/finance/split?from=%s&to=%s" % (A, TODAY)).get_data(as_text=True)
+    saved = owner.get("/finance/split?from=%s&to=%s" % (A, TODAY), follow_redirects=True)      # the closed days: the saved count
+    assert saved.status_code == 200 and "Возместить водителю" not in saved.get_data(as_text=True)
     conn.execute("DELETE FROM finance_period")
     fs.close_period(conn, A, "2026-12-31", NOW, "owner")
     conn.commit()

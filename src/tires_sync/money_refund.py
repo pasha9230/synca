@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 from typing import Dict, List, Optional
 
-from . import finance
+from . import finance, form_once
 from .finance import _event, _money, _ru_day, check_amount, check_comment, check_day
 from .money_cash import CENT, CashError
 
@@ -393,7 +393,7 @@ def check_refund_day(conn, day, today: str, cfg: Optional[dict] = None) -> str:
 
 
 def add_refund(conn, order_id, receiver, day, amount, from_kassa, comment, now: str, author: str, today: str, main_login: str = "owner",
-               way: str = "") -> int:
+               way: str = "", once: str = "") -> int:
     """«Вернули клиенту»: never more than may be given back (open_sums), never a day after today, before the counting starts or in a
     closed period. `way` CASH: the prepayment left in cash at the point, given back by the point (`from_kassa`: by Касса, the point having
     handed it over — 2026-12-17). Not committed: the caller commits."""
@@ -410,8 +410,9 @@ def add_refund(conn, order_id, receiver, day, amount, from_kassa, comment, now: 
     note = check_comment(comment)
     if conn.in_transaction:
         conn.commit()
-    conn.execute("BEGIN IMMEDIATE")                       # counted and written under one lock: a double press never twice
+    conn.execute("BEGIN IMMEDIATE")                       # counted and written under one lock: never more than may be given back
     try:
+        form_once.take(conn, once, now)                   # a double press of a part: the key of the form
         check_refund_day(conn, day, today, cfg)           # again under the lock: a period closed meanwhile refuses
         item = available(conn, oid, key, main_login, way)
         if item is None:
