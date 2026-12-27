@@ -83,7 +83,7 @@ def test_the_page_tabs_filters_late_and_the_counter_of_the_menu(tmp_path):
     app.config["NOW"] = lambda: datetime(2026, 10, 23, 9, 45, 0)                                # 12:45 in Moscow: 12:30 is late
     html = client.get("/tasks").get_data(as_text=True)
     assert 'class="is-late"' in html and html.index("Моя просроченная") < html.index("Моя на завтра")
-    assert '<span class="sb-count sb-count--red" title="Мои: просроченные и на сегодня">1</span>' in html     # late + today: 1
+    assert '<span data-hot="live-tasks" class="sb-count sb-count--red" title="Мои: просроченные и на сегодня">1</span>' in html     # late + today: 1
     assert "Заману" in client.get("/tasks?tab=by_me").get_data(as_text=True) and "Моя просроченная" not in client.get("/tasks?tab=by_me").get_data(as_text=True)
     everything = client.get("/tasks?tab=all").get_data(as_text=True)
     assert all(t in everything for t in ("Моя на завтра", "Моя просроченная", "Заману"))

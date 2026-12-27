@@ -147,7 +147,7 @@ def test_chats_without_an_order_and_urgent_are_no_rows_and_the_chats_counter_sta
     assert data == {"count": 0, "red": False, "items": []}
     html = client.get("/").get_data(as_text=True)
     assert counter(html) == (0, False)
-    chats = re.search(r'href="/chats">.*?Чаты(?:<span class="sb-count">(\d+)</span>)?</a>', html)
+    chats = re.search(r'href="/chats"(?: data-live-link="chats")?>.*?Чаты(?:<span(?: data-hot="live-chats")? class="sb-count">(\d+)</span>)?</a>', html)
     assert chats and chats.group(1) == "2"                                       # «Чаты» counts its unread as before
 
 

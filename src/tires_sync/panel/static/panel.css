@@ -129,15 +129,27 @@ hr{border:0;border-top:1px solid var(--gray-200);margin:var(--s-4) 0}
 svg.sb-chev{width:14px;height:14px;margin-right:var(--s-3);color:var(--gray-400);transform:rotate(90deg);transition:transform .15s ease}
 .sb-fold[aria-expanded="false"] .sb-chev{transform:none}
 .sb-items{display:flex;flex-direction:column;gap:2px}
-.sb-group.is-closed .sb-items{display:none}
-/* the sections of the menu (nav_catalog.SECTIONS, 2026-12-23): folded before paint by navfold.js */
-.navc-sales .sb-group[data-sec="sales"]:not([data-current]) .sb-items,.navc-orders .sb-group[data-sec="orders"]:not([data-current]) .sb-items,.navc-goods .sb-group[data-sec="goods"]:not([data-current]) .sb-items,.navc-stock .sb-group[data-sec="stock"]:not([data-current]) .sb-items,.navc-money .sb-group[data-sec="money"]:not([data-current]) .sb-items,.navc-team .sb-group[data-sec="team"]:not([data-current]) .sb-items{display:none}
-.navc-sales .sb-group[data-sec="sales"]:not([data-current]) .sb-chev,.navc-orders .sb-group[data-sec="orders"]:not([data-current]) .sb-chev,.navc-goods .sb-group[data-sec="goods"]:not([data-current]) .sb-chev,.navc-stock .sb-group[data-sec="stock"]:not([data-current]) .sb-chev,.navc-money .sb-group[data-sec="money"]:not([data-current]) .sb-chev,.navc-team .sb-group[data-sec="team"]:not([data-current]) .sb-chev{transform:none}
+/* folded by the server, but only where navfold.js runs (.nav-js on <html>): without the script the whole menu is seen */
+.nav-js .sb-group.is-closed .sb-items{display:none}.nav-js .sb-group.is-closed .sb-chev{transform:none}
+/* a point's own section (data-open): open by itself, folded before paint when the person folded it */
+.navc-sales .sb-group[data-open]:not([data-current]) .sb-items{display:none}.navc-sales .sb-group[data-open]:not([data-current]) .sb-chev{transform:none}
+/* what the person opened on this device: shown before paint by navfold.js (nav_catalog.SECTIONS, 2026-12-27) */
+.navo-sales .sb-group[data-sec="sales"] .sb-items,.navo-orders .sb-group[data-sec="orders"] .sb-items,.navo-goods .sb-group[data-sec="goods"] .sb-items,.navo-stock .sb-group[data-sec="stock"] .sb-items,.navo-money .sb-group[data-sec="money"] .sb-items,.navo-team .sb-group[data-sec="team"] .sb-items{display:flex}
+.navo-sales .sb-group[data-sec="sales"] .sb-chev,.navo-orders .sb-group[data-sec="orders"] .sb-chev,.navo-goods .sb-group[data-sec="goods"] .sb-chev,.navo-stock .sb-group[data-sec="stock"] .sb-chev,.navo-money .sb-group[data-sec="money"] .sb-chev,.navo-team .sb-group[data-sec="team"] .sb-chev{transform:rotate(90deg)}
 @media (prefers-reduced-motion:reduce){.sb-chev{transition:none}}
 .sb-link{display:flex;align-items:center;gap:var(--s-3);padding:9px var(--s-3);border-radius:var(--r-md);color:var(--gray-700);font-weight:500}
 .sb-link svg{color:var(--gray-500)}
 .sb-link:hover{background:var(--gray-50);color:var(--gray-900);text-decoration:none}
-.sb-link.sb-gear{color:var(--gray-500);font-size:13px}/* the ⚙ «Настройки раздела» (navigation step 5): quieter than the items */
+/* the row of a section: its name, the counter, the arrow, the ⚙ «Настройки раздела» (the mockup 2026-12-26, screen 3) */
+.sb-head{display:flex;align-items:center;gap:2px}
+.sb-link.sb-gear{flex:none;justify-content:center;width:36px;height:36px;padding:0}.sb-gear svg{width:16px;height:16px}
+.sb-all{display:none;margin-top:calc(-1 * var(--s-2));align-self:flex-end;align-items:center;min-height:36px;padding:0 var(--s-3);border:0;border-radius:var(--r-md);background:none;font:inherit;font-size:var(--fs-sm);color:var(--gray-500);cursor:pointer}
+.nav-js .sb-all{display:inline-flex}.sb-all:hover{color:var(--gray-900);background:var(--gray-50)}.sb-all:focus-visible{outline:0;box-shadow:var(--ring)}
+.ofc .sb-group[data-sec]{padding:1px 0;border-top:0}
+.ofc .sb-fold{flex:1;min-width:0;min-height:36px}.ofc .sb-fold:hover{background:var(--gray-50)}
+.ofc .sb-fold .sb-label{padding:var(--s-2) 0 var(--s-2) var(--s-3);font-size:var(--fs-md);color:var(--gray-700);text-transform:none;letter-spacing:0}
+.ofc .sb-fold svg.sb-chev{flex:none;margin:0 2px}.ofc .sb-fold .sb-sec-count{flex:none;margin:0 2px 0 4px;padding:1px 6px}
+.ofc .app:not(.is-collapsed) .sb-items{padding:0 0 var(--s-2) var(--s-2)}
 .sb-link.is-active{background:var(--primary-50);color:var(--primary-700)}
 .sb-link.is-active svg{color:var(--primary-600)}
 .sb-link:focus-visible,.tabs a:focus-visible,.tabs2 a:focus-visible,.icon-btn:focus-visible,.menu-item:focus-visible{outline:0;box-shadow:var(--ring)}
@@ -477,8 +489,10 @@ body.hide-sp .col-sp{display:none}
 .app.is-collapsed .sb-toggle svg{transform:rotate(180deg)}
 .app.is-collapsed .sb-label{font-size:0;padding:0;height:0}
 .app.is-collapsed .sb-fold{display:none}
+.app.is-collapsed .sb-all{display:none}.app.is-collapsed .sb-head{order:1;justify-content:center}.app.is-collapsed .sb-gear{width:100%}
+.ofc .app.is-collapsed .sb-group[data-sec]{padding:var(--s-3) 0;border-top:1px solid var(--gray-100)}
 .app.is-collapsed .sb-items{display:flex!important}/* только иконки: все разделы видны */
-.app.is-collapsed .sb-link{font-size:0;justify-content:center;padding:10px 0;position:relative}
+.app.is-collapsed .sb-link{font-size:0;gap:0;justify-content:center;padding:10px 0;position:relative}
 .app.is-collapsed .sb-link svg{flex:none}
 .app.is-collapsed .sb-count{position:absolute;top:4px;right:6px;font-size:12px;padding:0 5px;line-height:16px}
 .app.is-collapsed .sb-foot{font-size:0;justify-content:center;flex-direction:column;gap:var(--s-3);padding:var(--s-3) 0}
