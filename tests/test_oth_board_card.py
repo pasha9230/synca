@@ -77,7 +77,7 @@ def lines(text, cid):
     return [re.sub(r"\s*\n\s*", " ", x).strip() for x in rows if x.strip()]
 
 
-NEW = ["№ 5316244", TYRE, "4 шт.", "61 200 ₽", "Юнона", "0 дн."]
+NEW = ["№ 5316244", "61 200 ₽", "Nexen 275/55 R20", TYRE + " 4 шт.", "Юнона · 0 дн."]     # the mockup 2026-12-26: № and the sum, the tyre, the point and the days
 
 
 def test_the_card_on_oth_has_exactly_the_owners_rows(w):
@@ -98,7 +98,7 @@ def test_the_card_on_oth_has_exactly_the_owners_rows(w):
 def test_every_position_has_its_name_and_its_count(w):
     cid = order(w, items=((TYRE, 4), ("Ikon Nordman 7 205/55 R16", 2)))
     if w["view"] == "new":                                       # two positions: «2 позиции · 6 шт.» (the prototype of the audit)
-        assert lines(board(w), cid)[:2] == ["№ 5316244", "2 позиции · 6 шт."]
+        assert lines(board(w), cid)[:3] == ["№ 5316244", "91 800 ₽", "2 позиции · 6 шт."]
         return
     assert lines(board(w), cid)[-4:] == [TYRE, "Кол-во: 4", "Ikon Nordman 7 205/55 R16", "Кол-во: 2"]
 

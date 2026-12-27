@@ -23,5 +23,12 @@
 .uh-delete summary{display:inline-flex;list-style:none;cursor:pointer}
 .uh-delete summary::-webkit-details-marker{display:none}
 .uh-modal{border:1px solid #FECDCA;background:#FFFBFA;border-radius:8px;padding:12px;margin-top:10px;max-width:560px}
+.uh-list{container-type:inline-size}         /* the columns look at the width of the card: beside two menus it is narrow on a wide screen too */
+@container (max-width:860px){.uh-table .uh-made{display:none}}
+@container (max-width:660px){.uh-table .hide-m{display:none}}
+@container (max-width:520px){.uh-table th,.uh-table td{padding-left:6px;padding-right:6px}}
+.uh-roles{margin:var(--s-2,8px) 0 var(--s-3,12px)}
+.uh-roles dt{font-weight:600;padding-top:var(--s-2,8px);border-top:1px solid var(--gray-100,#F2F4F7)}
+.uh-roles dd{margin:2px 0 var(--s-2,8px);overflow-wrap:anywhere}
 .text-err{color:var(--error-600,#D92D20)}
 @media (max-width:760px){.uh-table .hide-m{display:none}.uh-filters .input{max-width:none;flex:1 0 100%}.uh-user{min-height:44px}.uh-log li{min-height:44px}}

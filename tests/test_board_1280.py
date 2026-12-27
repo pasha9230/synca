@@ -72,7 +72,7 @@ def test_a_return_is_a_sign_while_asked_and_words_with_the_date_when_agreed_and_
     order_oth.ask_seventh_day(conn, "2026-10-26T12:30:00")
     orders.add_note(conn, cid, "Позвонить после 18", ENTERED, "manager1")
     orders.update_card(conn, cid, {"tags": b2b_referral.TAG + ", срочно"}, ENTERED, "o")
-    conn.execute("INSERT OR REPLACE INTO order_intercity (order_id, enabled, city) VALUES (?, 1, 'Псков')", (cid,))
+    conn.execute("INSERT OR REPLACE INTO order_intercity (order_id, enabled, city, updated_at) VALUES (?, 1, 'Псков', ?)", (cid, ENTERED))
     store.set_state(conn, "ui_new.office", "all")
     conn.commit()
     assert order_intercity.is_on(conn, cid)

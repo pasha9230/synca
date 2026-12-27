@@ -98,7 +98,7 @@ def test_a_refused_new_row_comes_back_with_its_form_open(owner, url, data):
 
 def test_without_the_purchase_right_the_kassa_has_one_tile_less(owner):
     partner, _ = person(owner.application, "partner")
-    tiles = lambda: html(partner, "/finance/money").count('class="money-tile')   # noqa: E731
+    tiles = lambda: len(re.findall(r'class="money-tile[ "]', html(partner, "/finance/money")))   # noqa: E731
     assert tiles() == 5
     conn = store.connect(owner.application.config["DB_PATH"])
     switch_off(conn, {"see_purchase"})
