@@ -23,7 +23,11 @@ _SIGNATURES = (
 
 
 class PhotoError(Exception):
-    pass
+    """`final`: the same address will not give a photo soon (404, 410, not an image, too big); else it may be a passing trouble."""
+
+    def __init__(self, message: str = "", final: bool = False):
+        super().__init__(message)
+        self.final = final
 
 
 class _PinnedHTTPS(http.client.HTTPSConnection):
@@ -52,7 +56,7 @@ def resolve_public(url: str):
     """(host, port, request target, ip): only https, a plain host name, and an address that is not inside our network."""
     parts = urllib.parse.urlsplit(url or "")
     if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
-        raise PhotoError("адрес фото не https")
+        raise PhotoError("адрес фото не https", final=True)
     port = parts.port or 443
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     try:
@@ -86,7 +90,7 @@ def fetch(url: str) -> Tuple[bytes, str]:
         connection.request("GET", target, headers={"User-Agent": "tires-sync/1", "Accept": "image/*"})
         response = connection.getresponse()
         if response.status != 200:
-            raise PhotoError("фото не отдаётся (HTTP %s)" % response.status)       # a redirect is an answer too: it is never followed
+            raise PhotoError("фото не отдаётся (HTTP %s)" % response.status, final=response.status in (404, 410))       # a redirect is an answer too: it is never followed
         data = _read_bounded(response, time.monotonic() + TOTAL_SECONDS)
     except (OSError, http.client.HTTPException, ssl.SSLError, ValueError):
         raise PhotoError("фото не скачалось")
@@ -113,8 +117,8 @@ def validate(data: bytes) -> Tuple[bytes, str]:
     if not data:
         raise PhotoError("пустой файл")
     if len(data) > MAX_PHOTO_BYTES:
-        raise PhotoError("фото больше 2 МБ")
+        raise PhotoError("фото больше 2 МБ", final=True)
     kind = image_kind(data)
     if kind is None:
-        raise PhotoError("это не JPEG, PNG или WebP")
+        raise PhotoError("это не JPEG, PNG или WebP", final=True)
     return data, kind

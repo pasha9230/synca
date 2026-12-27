@@ -7,5 +7,5 @@
 {% if section_tab in HUB_TABS %}{% include "_settings_head.html" %}{% else %}
 <header class="page-head"><div><h1>B2B<span class="help-q" tabindex="0" data-tip="Продажи мастерским, мастерам и шиномонтажам: клиенты со своим каталогом и своими ценами, их адреса, заявки и условия.">?</span></h1>
 <p class="sub b2b-links">{% if can("orders") %}<a href="/orders?tab=b2b">Заказы B2B</a> · {% endif %}{% if can("chats") %}<a href="/shares">Ссылки для клиентов</a> · {% endif %}<a href="/users">Приглашения и пароли</a> · <a href="/b2b/terms">Общие правила B2B (в «Настройках»)</a></p></div></header>
-<nav class="tabs" data-b2b-tabs>{% for key, label, href in section_tabs if key not in HUB_TABS %}<a href="{{ href }}"{% if section_tab == key %} class="is-active" aria-current="page"{% endif %}>{{ label }}{% if key == "requests" and pending %} <span class="badge badge--err">{{ pending }}</span>{% endif %}</a>{% endfor %}</nav>
+<nav class="tabs" data-b2b-tabs>{% for key, label, href in section_tabs if key not in HUB_TABS and (key != "analytics" or has_right("money")) %}<a href="{{ href }}"{% if section_tab == key %} class="is-active" aria-current="page"{% endif %}>{{ label }}{% if key == "requests" and pending %} <span class="badge badge--err">{{ pending }}</span>{% endif %}</a>{% endfor %}</nav>
 {% endif %}

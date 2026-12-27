@@ -810,9 +810,11 @@ def settlements(conn, period_ids: Iterable[int]) -> List[dict]:
     return out
 
 
-def settle(conn, period_id, member, amount, day, wallet, now: str, author: str) -> int:
-    """«Выплачено»: a transfer «Выплата участнику» into the journal (finance_ledger), tied to the line of the closed period."""
-    from . import finance_ledger
+def settle(conn, period_id, member, amount, day, wallet, now: str, author: str, once: str = "") -> int:
+    """«Выплачено»: a transfer «Выплата участнику» into the journal (finance_ledger), tied to the line of the closed period.
+    `once`: the key of the form (form_once.of), a repeat raises Repeated."""
+    from . import finance_ledger, form_once
+    form_once.take(conn, once, now)
     try:
         period_id, member = int(period_id), int(member)
     except (TypeError, ValueError):

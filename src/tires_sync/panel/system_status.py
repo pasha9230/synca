@@ -130,6 +130,20 @@ def _utc_text(value: str) -> str:
         return ""
 
 
+LOOPBACK = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+
+def proxy_row(trust: int, address: str, headers) -> dict:
+    """Does the panel see the visitors' own addresses: the request came through a proxy of this machine (its headers are there, the address
+    is the machine's own) while PANEL_TRUST_PROXY is off — then the limit of wrong passwords counts everybody as one. Only told here."""
+    title = "Адреса посетителей"
+    if not trust and address in LOOPBACK and any(headers.get(h) for h in ("X-Forwarded-For", "X-Real-IP", "X-Forwarded-Proto")):
+        return {"level": "warn", "title": title, "href": "",
+                "detail": "панель работает за прокси, но доверие к нему не включено: все посетители видны с одного адреса, и пять чужих неверных "
+                          "паролей закроют вход всем. Нужна строка PANEL_TRUST_PROXY=1 в настройках сервера и перезапуск панели"}
+    return {"level": "ok", "title": title, "detail": "замечаний нет", "href": ""}
+
+
 def exchanges(app, conn, utc_now: datetime) -> List[dict]:
     """The background exchanges the panel already records: [{title, rows: [{level ok|warn|bad|none, title, detail, href}]}]. A part that
     fails to read is shown as «не удалось прочитать», never breaks the page; nothing known — «нет данных»."""
@@ -203,11 +217,16 @@ def exchanges(app, conn, utc_now: datetime) -> List[dict]:
         return [{"level": "warn" if pending > 20 else "ok", "title": "Передача на сайт",
                  "detail": "ошибок нет" + ("; в очереди: %d" % pending if pending else ""), "href": "/connections/site"}]
 
+    def server():
+        from flask import request
+        return [proxy_row(int(app.config.get("TRUST_PROXY", 0) or 0), request.remote_addr or "", request.headers)]
+
     part("Внешние сервисы", services)
     part("Поставщики и справочник", suppliers)
     part("Чаты Авито", chats)
     part("Google-таблица", sheet)
     part("Сайт", site)
+    part("Сервер панели", server)
     return groups
 
 

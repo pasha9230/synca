@@ -10,7 +10,7 @@
 <h2 style="margin-top:0">Период {{ done.start|day }}–{{ done.end|day }} закрыт ✓</h2>
 <p>Что сделать дальше:</p>
 <ol>
-<li><a class="btn btn--primary" style="min-height:44px" href="/finance/split/period/{{ done.id }}/act.xlsx" data-close-act>Скачать акт (.xlsx)</a></li>
+{% if has_right("export_finance") %}<li><a class="btn btn--primary" style="min-height:44px" href="/finance/split/period/{{ done.id }}/act.xlsx" data-close-act>Скачать акт (.xlsx)</a></li>{% endif %}
 <li style="margin-top:var(--s-3)"><a class="btn btn--secondary" style="min-height:44px" href="/points/payouts" data-close-payouts>Отметить выплаты точкам</a></li>
 <li style="margin-top:var(--s-3)"><a class="btn btn--secondary" style="min-height:44px" href="/finance/money" data-close-partners>Расчёт с партнёрами (Касса и долги)</a></li>
 </ol>

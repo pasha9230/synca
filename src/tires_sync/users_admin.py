@@ -8,6 +8,8 @@ handed to another person, «Восстановить» for 30 days.
   change has no mark: it lives until the person signs in again or «Завершить все».
 - A session without an action of the person for the days of «Сколько держать вход открытым» (login_policy) is over too: `acted` is the last
   action, `seen` the last request at all (the polls of an open tab too: «в сети»).
+- Old rows go with a new sign-in (_prune): the journal of sign-ins over LOG_DAYS, a session whose cookie cannot be read any more
+  (SESSION_KEEP_DAYS). The last good sign-in and the last open session of each login stay; the journal of actions is never touched.
 - «Удалить»: out of the list, the sign-in closed at once (active = 0 too: every place that skips a switched-off user skips a deleted one);
   the person's open orders, tasks and chats go to the person named (required when there are any); the history, the journal and the money
   keep the login (nothing is erased: a name in old orders stays). 30 days «Восстановить» brings the person back switched off. Never oneself,
@@ -28,6 +30,13 @@ TOUCH_MINUTES = 5             # how often a session writes its «last seen» (no
 IDLE_DAYS = 14                # «Не входил 14+ дней»
 FAILED_ALERT = 3              # wrong passwords of one existing login in FAILED_WINDOW: a row of the administrators' bell
 FAILED_WINDOW = timedelta(minutes=30)
+LOG_DAYS = 180                # the journal of sign-ins («Входы») is kept this long; the last good sign-in of each login for good
+# A row of a session is taken out only when no cookie can carry its mark any more. The cookie is signed with the time of the last request
+# it was given at (not later than `seen` + TOUCH_MINUTES, never after `ended`) and the panel reads it for the days of the setting +
+# GRACE_DAYS at most (panel/__init__.py), so: the longest term the setting allows + GRACE_DAYS + a day to spare. A row that goes sooner
+# would sign a living person out: a mark whose row is gone opens nothing (common.session_valid), so an ended session never comes back
+# either, whatever kept its cookie fresh (a page open to everybody signs the cookie anew without looking at the session)
+SESSION_KEEP_DAYS = login_policy.FIELDS["days"][2] + login_policy.GRACE_DAYS + 1
 STAFF_EXCLUDED = ("point", "client")
 
 
@@ -75,12 +84,25 @@ def new_sid() -> str:
     return secrets.token_urlsafe(18)
 
 
+def _prune(conn, now: str) -> None:
+    """Old technical rows go with a new sign-in (as store.add_login_failure does with its own). Does not commit.
+    - Sign-ins over LOG_DAYS; the last good one of each login stays: «Последний вход» is read from it (last_seen).
+    - Sessions nothing happened to for SESSION_KEEP_DAYS (started, seen, the last action and the end, all of them that old): ended or
+      not, the cookie of such a one is not read any more. The last open session of each login stays (last_seen)."""
+    conn.execute("DELETE FROM panel_login_log WHERE at < ? AND id NOT IN (SELECT MAX(id) FROM panel_login_log WHERE ok = 1 GROUP BY login)",
+                 (_since(now, days=LOG_DAYS),))
+    border = _since(now, days=SESSION_KEEP_DAYS)
+    conn.execute("DELETE FROM panel_session WHERE started < ? AND seen < ? AND acted < ? AND ended < ? AND NOT (ended = '' AND seen = "
+                 "(SELECT MAX(n.seen) FROM panel_session n WHERE n.login = panel_session.login AND n.ended = ''))", (border,) * 4)
+
+
 def signed_in(conn, login: str, ip: str, agent: str, now: str) -> str:
     """A good sign-in: its row and a new session; returns the session's mark. Commits."""
     sid = new_sid()
     conn.execute("INSERT INTO panel_login_log (at, login, ok, ip, agent, sid) VALUES (?,?,1,?,?,?)", (now, _clip(login, 60), _clip(ip, 64), _clip(agent, 300), sid))
     conn.execute("INSERT INTO panel_session (sid, login, started, seen, acted, ip, agent) VALUES (?,?,?,?,?,?,?)",
                  (sid, _clip(login, 60), now, now, now, _clip(ip, 64), _clip(agent, 300)))
+    _prune(conn, now)
     conn.commit()
     return sid
 

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from helpers import no_catalog_script
 from panel_helpers import login, post
 from test_client_share import _share, _token
 from test_shop import page
@@ -74,21 +75,21 @@ def test_the_card_opens_by_the_brand_and_the_name_and_more_shows_the_brand(tmp_p
     app, client, conn, tg, pid = shop(tmp_path)
     new_view(conn)
     html = page(client, "/shop?v=table")
-    assert re.search(r'<td class="c-brand"><a class="shop2-open" href="#tire-1">', html)              # the brand opens the card
+    assert re.search(r'<a class="shop2-open shop2-name-link" href="#tire-1"><div class="shop2-name"><b>[^<]+</b> [^<]+</div>', html)     # the brand and the model in one line open the card
     assert re.search(r'<a class="shop2-open shop2-name-link" href="#tire-1"><div class="shop2-name">.*?<div class="shop2-sub">.*?</div></a>', html, flags=re.S)
     assert 'href="#about-1" data-more>Подробнее</a>' in html and 'id="about-1"' in html
     about = html[html.index('id="about-1"'):]
     about = about[:about.index("</div></div>")]
     assert brand_info.texts("IKON TYRES")["tagline"] in about                     # no country in the test unload: no line
-    assert "Рекомендованная цена" in html and "Ваша цена" not in html
-    assert "<script" not in html
+    assert "Рекомендованная цена" in html and "Ваша цена" not in html.replace("Ваша цена за 1 шт", "")       # «Ваша цена» is only what the client pays
+    assert "<script" not in no_catalog_script(html)
 
 
 def test_the_old_view_has_more_and_the_same_price(tmp_path):
     app, client, conn, tg, pid = shop(tmp_path)
     new_view(conn, "off")
     html = page(client)
-    assert "data-more>Подробнее</a>" in html and "Рекомендованная цена" in html and "Ваша цена" not in html
+    assert "data-more>Подробнее</a>" in html and "Рекомендованная цена" in html and "Ваша цена" not in html.replace("Ваша цена за 1 шт", "")       # «Ваша цена» is only what the client pays
 
 
 # ---- the buyer's page and the whole path of a request -----------------------------------------------------------------------------

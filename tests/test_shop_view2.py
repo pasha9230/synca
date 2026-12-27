@@ -1,5 +1,5 @@
 """«Вид 2» of the client's block of the filters (/shop, the owner 2026-11-09…10, by the catalog of the supplier the client knows): the switch
-«Вид 1 / Вид 2» kept for the client; three glued lists of any size with chips and counters, «Производитель» of the client's own brands,
+«Вид 1 / Вид 2» kept for the client; three glued lists of any size with chips and counters, «Бренд» of the client's own brands,
 no «Показать» (the rows are asked anew by static/shop_v2.js); the mixed-width sets (front / rear, 2 of each, one model); the icons of a
 row. «Вид 1» and the office's catalog stay as they were."""
 from __future__ import annotations
@@ -13,7 +13,7 @@ from test_catalog_multi import office, view
 from test_shop import NOW, make_shop, page, tochki_row
 from tires_sync import user_prefs
 from tires_sync.panel import client_catalog as cc
-from helpers import no_chat_csp, no_chat_script
+from helpers import no_catalog_script, no_chat_csp, no_chat_script, own_script_csp
 
 
 def found(html) -> int:
@@ -40,18 +40,18 @@ def test_the_switch_of_the_view_is_kept_for_the_client(tmp_path, state):
     view(conn, "client", state)
     first = client.get("/shop")
     html = first.get_data(as_text=True)
-    assert 'action="/shop/filters-view"' in html and 'value="1" class="is-active" aria-pressed="true">Вид 1' in html
-    assert "data-fv2" not in html and "<script" not in no_chat_script(html) and "script-src" not in no_chat_csp(first.headers["Content-Security-Policy"])
+    assert 'action="/shop/filters-view"' in html and 'value="1" class="is-active" aria-pressed="true">Простые фильтры' in html
+    assert "data-fv2" not in html and "<script" not in no_catalog_script(no_chat_script(html)) and own_script_csp(first.headers["Content-Security-Policy"])
     to_view2(client)
     assert user_prefs.get(conn, "buyer", cc.VIEW_KEY) == 2
     for url in ("/shop", "/shop?s=winter", "/shop/cart", "/shop"):                    # kept on a reload and across the pages
         response = client.get(url)
         assert response.status_code == 200
     html = response.get_data(as_text=True)
-    assert "data-fv2" in html and 'value="2" class="is-active" aria-pressed="true">Вид 2' in html
-    scripts = re.findall(r'<script[^>]*>', no_chat_script(html))                                    # our own scripts only: the view's and the tour's (2026-12-08)
+    assert "data-fv2" in html and 'value="2" class="is-active" aria-pressed="true">Расширенные фильтры' in html
+    scripts = re.findall(r'<script[^>]*>', no_chat_script(html))                                    # our own scripts only: the catalog's, the view's and the tour's
     assert '<script src="/static/shop_v2.js' in html and all('src="/static/' in t for t in scripts)
-    assert len(scripts) == 1 + ("tour-radio" in html) and ('src="/static/tour.js' in html) == ("tour-radio" in html)
+    assert len(scripts) == 2 + ("tour-radio" in html) and ('src="/static/tour.js' in html) == ("tour-radio" in html)
     csp = response.headers["Content-Security-Policy"]
     assert "script-src 'self'" in csp and "connect-src 'self'" in csp and "default-src 'none'" in csp and "unsafe" not in csp.split("style-src")[0]
     assert client.get("/static/shop_v2.js").status_code == 200
@@ -76,7 +76,7 @@ def test_view2_has_three_glued_lists_chips_counters_and_the_clients_brands(tmp_p
     box = block(html)
     glue = box[box.index('class="shop-ms-glue"'):box.index('class="shop-ms shop-ms--brand"')]
     assert re.findall(r'class="shop-ms" data-ms data-name="(\w)"', glue) == ["w", "h", "d"]          # glued, in the order of Tab
-    for label in ("Ширина", "Профиль", "Диаметр", "Производитель", "Подбор разношироких шин", "Все", "Лето", "Зима", "Шипы", "Без шипов",
+    for label in ("Ширина", "Профиль", "Диаметр", ">Бренд</span>", "Подбор разношироких шин", "Все", "Лето", "Зима", "Шипы", "Без шипов",
                   "Сбросить фильтры"):
         assert label in box, label
     assert re.findall(r'<input type="hidden" name="w" value="(\d+)">', box) == ["205", "245"]          # the chips, each with its cross
@@ -87,7 +87,7 @@ def test_view2_has_three_glued_lists_chips_counters_and_the_clients_brands(tmp_p
     brands = box[box.index('id="ms-b-list"'):box.index("</ul>", box.index('id="ms-b-list"'))]
     assert sorted(re.findall(r'data-v="([^"]+)"', brands)) == ["ikon tyres", "laufenn"]               # the client's own brands only
     assert '<input type="hidden" name="b" value="ikon tyres">' in box and 'value="nobody"' not in box and ">nobody<" not in box
-    assert "Показать" not in box and "msel-go" not in box and '<details class="shop-extra">' in box
+    assert "Показать" not in box and "msel-go" not in box and "<details" not in box and 'shop-v2-foot shop-ffx"' in box       # «Все фильтры» opens it
     assert "Подбор по авто" not in html                    # the prototype's tabs are not in the block of the filters
     assert "Шинный калькулятор" not in box                 # the calculator is its own page of the menu (/shop/calc, 2026-12-08), not a tab here
     assert 'class="shop-v2-reset"' in box and '<path d="M8 12h8"/>' in box       # «Сбросить» with its icon
@@ -115,7 +115,7 @@ def test_recent_sizes_on_top_of_view2(tmp_path):
     to_view2(client)
     page(client, "/shop?w=205&h=55&d=16")
     box = block(page(client))
-    assert 'class="shop-v2-recent"' in box and box.index("shop-v2-recent") < box.index("shop-ms-glue") and "205/55 R16" in box
+    assert 'class="shop-v2-recent shop-ffx"' in box and box.index("shop-v2-recent") < box.index("shop-ms-glue") and "205/55 R16" in box
 
 
 MIXED = "/shop?mixed=1&fw=205&fh=55&fd=16&rw=245&rh=45&rd=18"
@@ -142,7 +142,7 @@ def test_the_mixed_sets_are_pairs_of_one_model_then_each_axis_alone(tmp_path):
     assert "Передняя ось" in box and "Задняя ось" in box
     for name, value in (("fw", "205"), ("fh", "55"), ("fd", "16"), ("rw", "245"), ("rh", "45"), ("rd", "18")):
         assert 'name="%s" value="%s"' % (name, value) in box, name
-    assert 'data-name="w"' not in box and "data-ms-chips" not in box.split("Производитель")[0]   # one value per field, no chips
+    assert 'data-name="w"' not in box and "data-ms-chips" not in box.split('class="shop-ms shop-ms--brand"')[0]   # one value per field, no chips
     got = groups(results(html))
     # IKON Test Model winter: 205/55 R16 of «Склад 1» in front, 245/45 R18 behind, 2 of each; the 4tochki one is studded: another model
     assert got == {"Комплект 1": [("205/55 R16", "2"), ("245/45 R18", "2")], "Только передняя ось": [("205/55 R16", "2")],   # 2 by default: never cut to the stock (a word, 2026-12-08)
@@ -199,21 +199,21 @@ def test_the_icons_of_the_client(tmp_path, state):
     rows = results(html)
     assert 'title="Зима, без шипов"' in rows and 'title="Зима, шипы"' in rows and 'class="shop-spike"' in rows and 'title="Лето"' in rows
     assert 'class="btn btn--primary btn--sm shop-buy-btn" title="В корзину"' in rows and '<span class="shop-buy-t">В корзину</span>' in rows
-    assert 'title="Таблица"' in rows and 'title="Плитка"' in rows and "shop-sort-i" in rows and "↑" not in rows and "↓" not in rows
+    assert 'title="Список"' in rows and 'title="Плитка"' in rows and "shop-sort-i" in rows and "↑" not in rows and "↓" not in rows
     to_view2(client)
     assert '<span class="sr-only">Найти</span>' in block(page(client))                                # the loupe of the search
 
 
 def test_view1_is_kept_as_it_was(tmp_path):
-    """The guard of «Вид 1»: the block of the office's look, «Показать», no script, the strict frame."""
+    """The guard of «Вид 1»: the block of the office's look, «Показать», only the script of the quantity, the strict frame."""
     app, client, conn, _ = make_shop(tmp_path)
     response = client.get("/shop?w=205")
     html = response.get_data(as_text=True)
     box = html[html.index('class="o2 shop-o2f"'):html.index("</form>", html.index('class="o2 shop-o2f"'))]
     assert box.count('class="o2-frow') == 2 and box.count('<details class="msel-box" data-no-autosubmit>') == 3 and "Показать" in box
-    assert "shop-ms" not in html and "data-fv2" not in html and "<script" not in no_chat_script(html) and 'name="mixed"' not in html
+    assert "shop-ms" not in html and "data-fv2" not in html and "<script" not in no_catalog_script(no_chat_script(html)) and 'name="mixed"' not in html
     assert page(client, "/shop?mixed=1&fw=205&rw=245").count("Комплект") == 0                    # the sets are of «Вид 2» only
-    assert "script-src" not in no_chat_csp(response.headers["Content-Security-Policy"])
+    assert own_script_csp(response.headers["Content-Security-Policy"])
 
 
 def test_the_catalog_of_the_office_is_untouched(tmp_path):
@@ -359,7 +359,7 @@ def test_new_clients_get_the_enhanced_filters_by_default(tmp_path):
     html = page(client)
     assert 'data-fv2' in html and 'Все фильтры' in html
     assert 'Все бренды поставщика' not in block(html)
-    assert '<th>Бренд</th>' in html and '<th>Год</th>' not in html
+    assert '<th>Шина</th>' in html and '<th>Год</th>' not in html
     assert 'name="commercial"' in html and 'name="rf"' in html
     assert "script-src 'self'" in client.get("/shop").headers["Content-Security-Policy"]
 

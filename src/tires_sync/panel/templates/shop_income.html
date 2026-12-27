@@ -24,7 +24,7 @@
 <section class="card card-body stack" style="margin-top:var(--s-3)" data-income-cash>
 <h2 style="margin:0">Наличные покупателей</h2>
 <p style="margin:0">Покупатели платят вам наличными при выдаче или переводом на вашу карту — эти деньги наши. Сейчас у вас: <b data-cash-due>{{ p.cash_due|money }}</b>. Вознаграждение можно оставить себе из этих наличных — запишите сумму, она уйдёт из «К выплате» и из долга. Остальное отдайте менеджеру.</p>
-<form method="post" action="/shop/income/cash" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<form method="post" action="/shop/income/cash" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">{{ once_field() }}
 <label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ p.today }}" required></label>
 <label class="field"><span class="label">Сумма, ₽</span><input class="input" name="amount" inputmode="decimal" size="8" required></label>
 <label class="field"><span class="label">Комментарий</span><input class="input" name="comment" maxlength="300"></label>

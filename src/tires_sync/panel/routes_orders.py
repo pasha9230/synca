@@ -22,7 +22,7 @@ from .. import order_channel
 from .. import message_texts, onboarding_texts, order_autosend, order_bulk, order_chain, order_cleanup, order_intercity, order_merge as order_merge_store, order_notes, order_notify, order_oth, oth_sale, oth_storage, oth_swap, point_arrival, point_log, user_prefs
 from .. import chat_deals as deals, chats as chats_store, connections, economics, order_alerts, order_supplier, order_offers, order_placed, order_report, order_search, order_sheet, order_wait, orders_export, point_payouts, users as panel_users, order_engine as engine, order_manager as manager, order_points as points, order_rules as rules, order_templates as templates, orders, orders_list, sales as sales_store, terms as terms_store, trash, vk_point_fix, vk_send, webmim_cabinet, webmim_create, webmim_match
 from .. import point_cash, webmim_orders
-from . import economics_view, export_view, service, texts
+from . import chat_drafts, economics_view, export_view, service, texts
 from .common import author, can, can_post, current_user, get_conn, has_right, sees, login_required, now, now_iso, own_point, point_account, safe_path
 from .routes_design import office_new, office_page
 from .routes_main import context
@@ -649,8 +649,9 @@ FLAG_FILTERS = {"tk": "Отправка ТК", "pp": "Предоплата", "de
 
 
 def _b2b_due(conn, flags: dict) -> dict:
-    """«Ждут оплаты» above the list when «B2B: не оплачен» is chosen: «Оплачено» right here (the same /b2b/paid as in «B2B»)."""
-    if not flags.get("b2bdue"):
+    """«Ждут оплаты» above the list when «B2B: не оплачен» is chosen: «Оплачено» right here (the same /b2b/paid as in «B2B»).
+    The sums are the right «money»'s: without it the filter keeps its orders, the block is not there."""
+    if not flags.get("b2bdue") or not has_right("money"):
         return {}
     from .. import b2b_money
     from .. import b2b_cash
@@ -1259,7 +1260,8 @@ def register(app) -> None:
         if not request.args.get("xf"):                                   # an old address «Скачать CSV»: byte for byte the CSV of before
             if not export_view.allowed(spec):
                 abort(403)
-            resp = app.response_class(order_report.export_csv(report, labels), mimetype="text/csv")
+            seen = {f.key for f in export_view.chosen(spec, {})}
+            resp = app.response_class(order_report.export_csv(report, labels, seen), mimetype="text/csv")
             resp.headers["Content-Disposition"] = 'attachment; filename="orders-report-%s_%s.csv"' % (start, end)
             resp.headers["Cache-Control"] = "no-store"
             return resp
@@ -1937,6 +1939,7 @@ def register(app) -> None:
         return render_template(
             office_page("order_card.html"), messages=messages, open_messages=open_messages, mim_window=mim_window,
             **({"layout": card_layout(conn, session.get("user"))} if office_new() else {}),
+            side_stages=orders.RETURN_STAGES,                            # «На ОТХ» and the return: the last ones of the strip, after a rule (office2/_order_head.html)
             own_sale=own_point() is not None and card_id in points.own_sales(conn, own_point()),     # «Заказы» of the point: no «Возврат»
             delete_arrived=_delete_arrived(conn, card_id) if own_point() is None else "",          # the owner 2026-11-28: always warned
             return_unagreed=orders.unagreed_return(conn, card) if own_point() is None else None,   # «Оформить возврат»: only with a reason
@@ -1999,7 +2002,7 @@ def register(app) -> None:
             (a["name"] for a in connections.list_accounts(conn) if a["id"] == chat["account_id"]), "")
         return {"chat": chat, "messages": chats_store.thread(conn, chat), "can_send": any(ch["id"] == chat["id"] for ch in sendable),
                 "sig": chats_store.signature(conn, chat["id"]), "reply_token": secrets.token_hex(12), "image_token": secrets.token_hex(12),
-                "draft": session.get("draft_%d" % chat["id"], "")}
+                **chat_drafts.of_chat(chat["id"])}
 
     def wait_form_texts(conn, card, sendable, titles) -> dict:
         """{title: words} of the forms «Позиция появилась» / «Есть аналоги» / «поставьте цену» of the pending tasks `titles`: those the message by

@@ -269,7 +269,9 @@ def test_the_people_told_of_a_missing_order_are_the_active_partners(tmp_path):
 def test_with_no_active_partner_the_owners_are_told_so_that_it_is_never_lost(tmp_path):
     conn, box = env(tmp_path)                                                                # «worker2» has no role row: an owner, as on the server now
     assert order_notify.missing_order_people(conn) == ["owner", "worker2"]
+    users.add_user(conn, "boss2", "длинный-пароль-2", NOW)          # the last administrator is never switched off (users._keep_an_owner, 2026-12-26)
     users.set_role(conn, "worker2", "partner", None, "", NOW, "owner")
+    users.remove_user(conn, "boss2", NOW)
     users.set_active(conn, "worker2", False, NOW, "owner")
     users.add_user(conn, "beta", "пароль-для-беты-1", NOW, role="point", point_id=point(conn))
     assert order_notify.missing_order_people(conn) == ["owner"]                             # the owner's login of the alerts; never a point

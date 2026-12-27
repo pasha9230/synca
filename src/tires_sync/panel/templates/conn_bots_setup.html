@@ -9,7 +9,8 @@
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <section class="card"><div class="card-head"><h3>Что делает бот</h3></div>
 <div class="card-body stack">
-<p class="hint">Всё выключено, пока не включите: бот работает как раньше. Тексты ниже можно менять; пустое поле — текст по умолчанию.</p>
+<p class="hint">Всё выключено, пока не включите: бот работает как раньше. Включено по умолчанию только сообщение сотрудникам о новом заказе и заявке партнёра. Тексты ниже можно менять; пустое поле — текст по умолчанию.</p>
+{% if staff_warning %}<p class="alert alert--warn" role="alert" data-bot-staff-warning>⚠ {{ staff_warning }}</p>{% endif %}
 {% for key, label, hint in flags %}<label class="check" style="min-height:44px"><input type="checkbox" name="on_{{ key }}" value="1"{% if on[key] %} checked{% endif %}> <b>{{ label }}</b><span class="hint" style="display:block">{{ hint }}</span></label>{% endfor %}
 <label class="check" style="min-height:44px"><input type="checkbox" name="on_cancel" value="1"{% if cancel_on %} checked{% endif %}> <b>Сообщать покупателю об отмене заказа</b><span class="hint" style="display:block">Когда заказ из бота перешёл на «Отмена» (после включения). Текст — «Клиенту в бот: заказ отменён» в <a href="/orders/templates">«Шаблонах сообщений»</a>.</span></label>
 </div></section>
