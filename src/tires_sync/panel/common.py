@@ -10,8 +10,9 @@ from functools import wraps
 
 from flask import abort, current_app, flash, g, redirect, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
+from markupsafe import Markup
 
-from .. import functions, login_policy, roles, store, users
+from .. import form_once, functions, login_policy, roles, store, users
 
 
 def get_conn():
@@ -45,6 +46,18 @@ def csrf_token() -> str:
         token = secrets.token_hex(16)
         session["csrf"] = token
     return token
+
+
+def once_field() -> Markup:
+    """The hidden field of a form that writes money: its own key (form_once), another for every form drawn. autocomplete="off": «Назад» and a
+    reload never bring the key of before back into a new form."""
+    return Markup('<input type="hidden" name="%s" value="%s" autocomplete="off">') % (form_once.FIELD, form_once.new_key())
+
+
+def once_answer(err) -> None:
+    """Says a form_once.Repeated: calmly when it is a double press, as an error when the data are others (nothing of them is written). What was
+    typed is not put back into the new form: the first record may be the very operation, the person looks at the list first."""
+    flash(str(err), "error" if err.changed else "ok")
 
 
 AGENT_PREFIXES = ("/api/image-jobs", "/api/photo-copies", "/api/review-sheet",     # the photo agent: a bearer token instead of a session
@@ -1062,6 +1075,40 @@ def sees(kind: str) -> bool:
     return user["role"] not in ("point", "client", "driver") and users.has_right(user["perms"], MONEY_SEE[kind])
 
 
+def sums_seen() -> frozenset:
+    """The money kinds shown on a page (a file) that prints the turnover too — «Деньги и отчёты» (the owner 2026-12-26: a switch off hides
+    the sums everywhere). A sum left there would give the hidden one back by a subtraction: turnover − profit = the purchase and the other
+    way round, so one of the two off hides both; the profit with the purchase gives the bonus, so with the bonus off the purchase goes."""
+    seen = {kind for kind in MONEY_SEE if sees(kind)}
+    if not {"purchase", "profit"} <= seen:
+        seen -= {"purchase", "profit"}
+    elif "bonus" not in seen:
+        seen.discard("purchase")
+    return frozenset(seen)
+
+
+def shows(kind: str) -> bool:
+    return kind in sums_seen()
+
+
+def seen_sums(text) -> str:
+    """The template filter for a text the panel wrote (a problem, a note, an issue of «Деньги и отчёты»): the sums of a line that names the
+    purchase or the profit the reader may not see are «… ₽» (texts.without_sums)."""
+    from . import texts
+    hidden = {"purchase", "profit"} - sums_seen()
+    return texts.without_sums(text, hidden) if hidden else text
+
+
+# pages and files that are nothing but such a sum (the act of the split, the wizard of the closing, «Условия расчёта» …): closed whole for
+# who may not see it, their links too (settings_hub.opens). Filled by the routes, as SECTION_OF
+SUMS_PAGES: dict = {}
+
+
+def sums_open(endpoint) -> bool:
+    kind = SUMS_PAGES.get(endpoint)
+    return kind is None or shows(kind)
+
+
 def can_post(endpoint: str) -> bool:
     """For the templates: the person may send this form (the same tables as check_access for a POST; the server still checks)."""
     role, perms = current_user()["role"], current_user()["perms"]
@@ -1082,7 +1129,7 @@ def can_post(endpoint: str) -> bool:
         return False
     if role == "driver" and endpoint not in DRIVER_PAGES:
         return False
-    if section == "analytics" and not users.has_right(perms, "money"):
+    if section == "analytics" and not users.has_right(perms, "money") or not sums_open(endpoint):
         return False
     if fn:
         return users.has_right(perms, fn)
@@ -1231,6 +1278,8 @@ def check_access():
                                       else users.VIEW):
         abort(403)
     if section == "analytics" and not users.has_right(perms, "money"):
+        abort(403)
+    if not sums_open(endpoint):
         abort(403)
     if fn:
         if not users.has_right(perms, fn):

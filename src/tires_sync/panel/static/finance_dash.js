@@ -181,7 +181,7 @@
             barPercentage: 0.8, categoryPercentage: 0.7 },
           { label: "Оборот, прошлый период", data: rows.map(function (r) { return r.prev_revenue; }), type: "line", borderColor: s1s,
             backgroundColor: s1s, borderDash: [5, 4], borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.25 }
-        ].filter(function (ds, i) { return i < 2 || data.trend.prev !== false; }) }, options: o }));
+        ].filter(function (ds, i) { return i === 0 || (i === 1 ? rows.some(function (r) { return r.profit !== undefined; }) : data.trend.prev !== false); }) }, options: o }));
     }
 
     if (canvas("dash-accounts")) {
@@ -215,8 +215,8 @@
     hbar("dash-sizes", data.sizes, "Продано", s1, function (v) { return this.getLabelForValue(v); },
          function (c) { var r = data.sizes[c.dataIndex]; return [" Продано: " + r.pieces + " шт", " Оборот: " + rub(r.revenue)]; });
     hbar("dash-brands", data.brands, "Продано", data.brands.map(function (b) { return b.other ? other : s1; }),
-         function (v) { var b = data.brands[v]; return b.name + (b.profit_per_tyre !== null ? " · " + fmt(b.profit_per_tyre) + " ₽/шт" : ""); },
-         function (c) { var b = data.brands[c.dataIndex]; return [" Продано: " + b.pieces + " шт", " Наценка на шину: " + (b.profit_per_tyre !== null ? rub(b.profit_per_tyre) : "—")]; });
+         function (v) { var b = data.brands[v]; return b.name + (b.profit_per_tyre != null ? " · " + fmt(b.profit_per_tyre) + " ₽/шт" : ""); },
+         function (c) { var b = data.brands[c.dataIndex]; return [" Продано: " + b.pieces + " шт"].concat(b.profit_per_tyre === undefined ? [] : [" Наценка на шину: " + (b.profit_per_tyre !== null ? rub(b.profit_per_tyre) : "—")]); });
 
     if (canvas("dash-seasons")) {
       var os = base();
