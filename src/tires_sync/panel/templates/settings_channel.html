@@ -11,7 +11,7 @@
 <nav class="tabs" aria-label="{{ name }}">
 <a href="/settings/channels/{{ key }}?tab=terms"{% if ctab == "terms" %} class="is-active" aria-current="page"{% endif %}>Бренды и условия</a>
 {% if not is_b2b %}<a href="/settings/channels/{{ key }}?tab=export"{% if ctab == "export" %} class="is-active" aria-current="page"{% endif %}>Что выгружать</a>
-<a href="/settings/channels/{{ key }}?tab=brands"{% if ctab == "brands" %} class="is-active" aria-current="page"{% endif %}>Свои бренды</a>{% endif %}
+{% if shows_pct %}<a href="/settings/channels/{{ key }}?tab=brands"{% if ctab == "brands" %} class="is-active" aria-current="page"{% endif %}>Свои бренды</a>{% endif %}{% endif %}
 {% if extra and not bot_mode %}<a href="/settings/channels/{{ key }}?tab=feed"{% if ctab == "feed" %} class="is-active" aria-current="page"{% endif %}>Выгрузка</a>{% endif %}
 <a href="/settings/channels/{{ key }}?tab=history"{% if ctab == "history" %} class="is-active" aria-current="page"{% endif %}>История</a>
 </nav>
@@ -91,7 +91,7 @@
 <div class="card-body stack">
 <p class="small muted">Галочка — бренд {{ "показывается клиентам" if is_b2b else "выгружается в этот канал" }}. Условие — поправка к {{ "основе" if is_b2b else "общей наценке бренда" }} в процентных пунктах (± п. п.), под полем — итоговый %. Пусто — как в общих: канал сам следует за <a href="/settings/channels/general">«Общими настройками»</a>. Итог = основа + «ко всем брендам» + «весь бренд» + ячейка, не больше ±10 п. п.{% if not is_b2b %} Выключенное в общих никуда не уходит; шины на ОТХ выгружаются всегда.{% endif %}</p>
 <div class="grid-2">
-<label class="field"><span class="label">Ко всем брендам, п. п.</span><input class="input" style="font-size:16px" name="all" value="{{ pp(all_delta) }}" placeholder="как в общих" inputmode="decimal"></label>
+{% if shows_pct %}<label class="field"><span class="label">Ко всем брендам, п. п.</span><input class="input" style="font-size:16px" name="all" value="{{ pp(all_delta) }}" placeholder="как в общих" inputmode="decimal"></label>{% else %}<p class="small" data-no-markup>Условия брендов (поправки к наценке) видны только с правом «Видеть закупку»: по наценке и цене продажи закупка вычисляется. Галочки брендов и разделы можно менять, условия сохранятся как есть.</p>{% endif %}
 <label class="field"><span class="label">Условия действуют с</span><input class="input" style="font-size:16px" type="date" name="valid_from" value="{{ valid_from }}" min="{{ today }}"><span class="hint">Пусто — сразу (в ближайший цикл). Будущая дата применится сама. Включение брендов и разделов — сразу.</span></label>
 </div>
 <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
@@ -106,10 +106,10 @@
 <button type="button" class="btn btn--secondary btn--xs" data-mass="on">Включить</button>
 <button type="button" class="btn btn--secondary btn--xs" data-mass="off">Выключить</button>
 <button type="button" class="btn btn--secondary btn--xs" data-mass="general">Как в общих</button>
-<input class="input" style="max-width:90px;font-size:16px" data-mass-value placeholder="+1,5" inputmode="decimal" aria-label="Поправка для отмеченных">
+{% if shows_pct %}<input class="input" style="max-width:90px;font-size:16px" data-mass-value placeholder="+1,5" inputmode="decimal" aria-label="Поправка для отмеченных">
 <select class="input" style="max-width:180px;font-size:16px" data-mass-col aria-label="Куда"><option value="">все ячейки</option><option value="whole">весь бренд</option>{% for s, sn in seasons.items() %}{% for z, zn in sizes.items() %}<option value="{{ s }}|{{ z }}">{{ sn }} {{ zn }}</option>{% endfor %}{% endfor %}</select>
-<button type="button" class="btn btn--secondary btn--xs" data-mass-apply>Поправку отмеченным</button>
-{% if others %}<span class="small">Скопировать условия с канала: {% for o in others %}<a href="/settings/channels/{{ key }}?tab=terms&amp;copy={{ o.key }}">{{ o.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+<button type="button" class="btn btn--secondary btn--xs" data-mass-apply>Поправку отмеченным</button>{% endif %}
+{% if others and shows_pct %}<span class="small">Скопировать условия с канала: {% for o in others %}<a href="/settings/channels/{{ key }}?tab=terms&amp;copy={{ o.key }}">{{ o.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
 </div>
 <div class="table-x"><table class="table small" data-terms-table><thead><tr><th><input type="checkbox" data-pick-all aria-label="Отметить все"></th><th>Бренд</th><th>{{ "Показывать" if is_b2b else "Выгружать" }}</th><th>Весь бренд</th>{% for s, sn in seasons.items() %}{% for z, zn in sizes.items() %}<th>{{ sn }} {{ zn }}</th>{% endfor %}{% endfor %}</tr></thead><tbody>
 {% for r in terms_rows %}<tr data-terms-row="{{ r.brand|lower }}" data-cond="{{ 1 if r.cond else 0 }}"{% if r.differs %} data-differs{% endif %}><td><input type="checkbox" data-pick aria-label="Отметить {{ r.brand }}"></td>
@@ -118,6 +118,7 @@
 {% if r.price %}<td><input class="input" style="width:76px;font-size:16px" name="b|{{ r.brand }}" value="{{ pp(r.price.whole) }}" placeholder="—" inputmode="decimal" data-col="whole" aria-label="{{ r.brand }}: весь бренд"></td>
 {% for c in r.price.cells %}<td>{% if c %}<input class="input" style="width:76px;font-size:16px{% if c.own %};border-color:var(--primary-500){% endif %}" name="c|{{ r.brand }}|{{ c.season }}|{{ c.size }}" value="{{ pp(c.own) }}" placeholder="—" inputmode="decimal" data-col="{{ c.season }}|{{ c.size }}" aria-label="{{ r.brand }}: {{ seasons[c.season] }} {{ sizes[c.size] }}">
 <div class="{{ 'muted' if not c.total else '' }}" style="font-size:12px">{% if c.total %}своё: {{ "%+g"|format(c.total) }} → {{ "%g"|format(c.result) }} %{% else %}как в общих {{ "%g"|format(c.base) }} %{% endif %}</div>{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}
+{% elif not shows_pct %}<td colspan="{{ 1 + seasons|length * sizes|length }}" class="muted">скрыто</td>
 {% else %}<td colspan="{{ 1 + seasons|length * sizes|length }}" class="muted">нет условия{% if is_b2b %} — цена поставщика, если включить{% endif %}</td>{% endif %}
 </tr>{% endfor %}
 </tbody></table></div>
@@ -178,7 +179,7 @@
 {% if ctab == "history" %}
 <section class="card"><div class="card-head"><h3>История</h3></div><div class="card-body"><div class="table-x"><table class="table small"><thead><tr><th>Когда</th><th>Кто</th><th>Что</th><th>Было → стало</th><th>С какой даты</th></tr></thead><tbody>
 {% for h in history %}<tr><td>{{ h.at|dt_utc if h.at else "—" }}</td><td>{{ author_label(h.author) if h.author != "перенос" else "перенос настроек" }}</td><td>{{ h.label }}</td>
-<td>{% if h.status != "export" %}{{ ("%+g"|format(h.was)) if h.was else "как общие" }} → {{ ("%+g"|format(h.delta)) if h.delta else "как общие" }}{% if h.status == "planned" %} <span class="badge badge--warn">запланировано</span>{% elif h.status == "cancelled" %} <span class="badge badge--neutral">отменено</span>{% endif %}{% endif %}</td>
+<td>{% if h.status != "export" and not shows_pct %}<span class="muted">скрыто</span>{% elif h.status != "export" %}{{ ("%+g"|format(h.was)) if h.was else "как общие" }} → {{ ("%+g"|format(h.delta)) if h.delta else "как общие" }}{% if h.status == "planned" %} <span class="badge badge--warn">запланировано</span>{% elif h.status == "cancelled" %} <span class="badge badge--neutral">отменено</span>{% endif %}{% endif %}</td>
 <td>{% if h.status != "export" %}{{ h.valid_from|ru_day }}{% else %}сразу{% endif %}</td></tr>
 {% else %}<tr><td colspan="5" class="muted">Изменений пока не было.</td></tr>{% endfor %}
 </tbody></table></div></div></section>

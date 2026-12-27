@@ -21,7 +21,7 @@ from ..webmim_client import WebmimClient, WebmimError
 from .. import reliability, share_photos, tochki_feed, webmim_orders
 from ..tochki_client import TochkiClient, TochkiError
 from .routes_addresses import build_form
-from .common import author, current_user, get_conn, login_required, now_iso, review_or_back, safe_path
+from .common import author, current_user, get_conn, login_required, now_iso, review_or_back, safe_path, shows
 
 WEBMIM_DEFAULTS = {"base_url": "https://mimtest.svrauto.ru", "mode": "login", "login": ""}
 
@@ -837,7 +837,7 @@ def register(app) -> None:
     @login_required
     def connections_account_pricing(account_id):
         _account_or_404(account_id)
-        if "delta" in request.form:             # the form of before; the page sends the threshold only (the prices: «Каналы продаж»)
+        if "delta" in request.form and shows("purchase"):   # the form of before (a markup: with «Видеть закупку» only); the page sends the threshold only
             raw_delta = request.form.get("delta", "").strip().replace(",", ".") or "0"
         else:
             raw_delta = str(connections.get_account_pricing(get_conn(), account_id)["delta"])
@@ -945,6 +945,8 @@ def register(app) -> None:
     @login_required
     def connections_account_brand_pricing(account_id):
         _account_or_404(account_id)
+        if not shows("purchase"):                   # a markup of a brand with the price gives the purchase back (2026-12-27)
+            abort(403)
         try:
             deltas = connections.parse_brand_deltas(request.form.get("brands", ""))
             known = connections.known_brands(active_settings(get_conn()))

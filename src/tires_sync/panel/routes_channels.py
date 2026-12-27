@@ -22,7 +22,12 @@ from flask import Response, abort, current_app, flash, redirect, render_template
 from .. import account_brands, channel_feed, channels, connections, store
 from . import channel_brands_tab
 from ..settings_store import active_settings
-from .common import author, changed_after_check, get_conn, has_right, login_required, now, now_iso
+from .common import SUMS_PAGES, author, changed_after_check, get_conn, has_right, login_required, now, now_iso, shows
+
+
+# a channel's correction or own brand's markup with the sale price (public) gives the purchase back (2026-12-27): «Свои бренды», the old
+# «Цены и наценки» and «Отменить план» are nothing but %s; «Бренды и условия» stays, without them (_save_flow keeps the stored ones)
+SUMS_PAGES.update({"settings_channel_brands": "purchase", "settings_channel_prices": "purchase", "settings_channel_plan_cancel": "purchase"})
 
 
 def _ru_day(day: str) -> str:
@@ -685,16 +690,21 @@ def register(app) -> None:
             terms_rows, own_view = _terms_rows(conn, channel, settings, parsed, off, marks,
                                                channels.marks_on(conn, base, today) if channel == channels.B2B and base != "general" else None)
         sec_rows, wheel_view = (_sections_view(conn, channel, off, extra, settings) if tab == "terms" else ([], None))
+        pct = shows("purchase")
+        if not pct:                                         # no correction, no general %, no plan: the switches and the sections stay
+            terms_rows = [dict(r, price=None) for r in terms_rows]
+            history = [dict(h, was=None, delta=None) if h.get("status") != "export" else h for h in history]
         return render_template(
             "settings_channel.html", tab="channels", ctab=tab, is_b2b=channel == channels.B2B, terms_rows=terms_rows, own_view=own_view,
             base=base, sec_rows=sec_rows, wheel_view=wheel_view, key=_key_of(channel), channel=channel, name=_name(conn, channel),
             is_site=channel == channels.SITE, account_id=channels.account_of(channel), universe=universe, off=off, stored_off=stored_off,
-            block_names=channels.BLOCK_NAMES, rows=_price_rows(settings, marks), all_delta=marks.get(channels.ALL, 0.0),
+            block_names=channels.BLOCK_NAMES, rows=_price_rows(settings, marks) if pct else [], all_delta=marks.get(channels.ALL, 0.0) if pct else 0.0,
+            shows_pct=pct,
             seasons=channels.SEASONS, sizes=channels.SIZES, valid_from=valid_from, today=today,
-            planned=channels.planned(conn, channel, today), key_label=channels.key_label, mode=mode, accounts=accounts,
+            planned=channels.planned(conn, channel, today) if pct else [], key_label=channels.key_label, mode=mode, accounts=accounts,
             others=[{"key": _key_of(c), "name": _name(conn, c)} for c in _all_channels(conn) if c != channel],
             preview=preview, error=error, seen=seen, history=history, no_loads=parsed is None,
-            differs=any(m for m in marks.values()), extra=extra, feed_url=_feed_url(extra) if extra else "", kinds=channels.KIND_NAMES,
+            differs=pct and any(m for m in marks.values()), extra=extra, feed_url=_feed_url(extra) if extra else "", kinds=channels.KIND_NAMES,
             own_rows=_own_view(conn, channel, settings, parsed, channels.own_rows(conn, channel) if own is None else own) if tab != "brands" else [],
             candidates=candidates, new_brand=new_brand or {}, pct_limits=(channels.PCT_MIN, channels.PCT_MAX), bview=bview,
             general_brands=account_brands.general_brands(settings), can_add_avito=has_right("connections"), feed_count=feed_count,
@@ -712,11 +722,11 @@ def register(app) -> None:
         tab = tab if tab in ("terms", "export", "brands", "feed", "history") else "terms"
         if tab == "feed" and (channels.extra_of(channel) is None or _is_bot(conn, channel)):
             tab = "terms"
-        if channel == channels.B2B and tab in ("export", "brands"):
+        if (channel == channels.B2B and tab in ("export", "brands")) or (tab == "brands" and not shows("purchase")):
             tab = "terms"
         marks = None
         copy = request.args.get("copy", "")
-        if tab == "terms" and copy:                         # «Скопировать с канала…»: the form filled, nothing saved
+        if tab == "terms" and copy and shows("purchase"):   # «Скопировать с канала…»: the form filled, nothing saved
             marks = channels.marks_on(conn, _channel(copy), channels.moscow_day())
             flash("Заполнено поправками канала «%s». Проверьте и сохраните." % _name(conn, _channel(copy)))
         return _render(conn, channel, tab, settings, parsed, marks=marks)
@@ -752,7 +762,7 @@ def register(app) -> None:
                     off = _form_terms_off(conn, channel, settings, parsed, stored_off)
                 valid_from = _valid_from(today)
                 day = valid_from or today
-                wanted = _form_marks(settings)
+                wanted = _form_marks(settings) if shows("purchase") else {}      # its form has no %: the stored ones stay
                 marks = {k: v for k, v in wanted.items() if v}
                 base_day = channels.marks_on(conn, channel, day)
                 new_marks_day = dict(base_day)
