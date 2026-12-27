@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 PANELS = ("point", "client", "driver")
 DEFAULT_DAYS = 7
 BUSY = "База была занята, ничего не изменено. Нажмите ещё раз."
-FIELDS = ("title", "subtitle", "body", "date_from", "date_to", "again")
+FIELDS = ("title", "subtitle", "body", "date_from", "date_to", "again", "ver")
 DONE = {"stop": "Снято", "resume": "Возвращено", "extend": "Продлено", "delete": "Удалено"}
 SEEN_WORDS = {"none": "не видели", "seen": "увидели, не закрыли", "closed": "закрыли"}
 
@@ -157,7 +157,9 @@ def register(app) -> None:
 
     def _form(conn, values: dict, to: set, news_id=0, error="", field="", code=200):
         people = pn.audience(conn)
-        page = render_template("panel_news_form.html", v=values, to=to, news_id=news_id, error=error, bad=field, groups=pn.tree(conn, people),
+        kept = pn.targets_of(conn, [news_id])[news_id] if news_id else []
+        away = [{"value": pn.target_value(t), "name": pn.label(conn, [t], people)} for t in pn.away(to, people, kept)]
+        page = render_template("panel_news_form.html", v=values, to=to, away=away, news_id=news_id, error=error, bad=field, groups=pn.tree(conn, people),
                                total=len(people), pn=pn, today=_today())
         return page, code
 
@@ -203,22 +205,33 @@ def register(app) -> None:
         _need()
         conn = get_conn()
         row = _or_404(conn, news_id)
-        return _form(conn, row, {pn.target_value(t) for t in pn.targets_of(conn, [news_id])[news_id]}, news_id)
+        return _form(conn, dict(row, ver=row["updated_at"]), {pn.target_value(t) for t in pn.targets_of(conn, [news_id])[news_id]}, news_id)
 
     def _checked(conn, news_id: int, people: list):
         """(the news of the form, None) or (None, the form again with what is wrong)."""
         old = _or_404(conn, news_id) if news_id else None
         try:
-            return pn.clean(request.form, people, _today(), old), None
+            return pn.clean(request.form, people, _today(), old, pn.targets_of(conn, [news_id])[news_id] if news_id else ()), None
         except pn.NewsError as err:
             return None, _form(conn, {k: request.form.get(k, "") for k in FIELDS}, set(request.form.getlist("to")), news_id, str(err), err.field, 400)
 
+    def _names_mark(got: list) -> str:
+        """The number and the very people shown on «Проверьте»: another list is shown again before it is written."""
+        return "%d-%s" % (len(got), hashlib.sha256("|".join(sorted(p["login"] for p in got)).encode("utf-8")).hexdigest()[:16])
+
+    def _hidden_why(row, date_to: str) -> str:
+        """Why nobody sees the news even when it is saved: "stopped", "past", "" — it is seen."""
+        return "stopped" if row and row["stopped_at"] else "past" if date_to < _today() else ""
+
     def _check_page(conn, news_id, data, people, moved=False):
         got = pn.who(data["targets"], people)
+        away = pn.away([pn.target_value(t) for t in data["targets"]], people, data["targets"])
         groups = [(title, [p for p in got if p["group"] == key]) for key, title in pn.GROUPS.items() if key != "all"]
         return render_template("panel_news_check.html", d=data, news_id=news_id, people=got, groups=[g for g in groups if g[1]], moved=moved,
                                whom=pn.label(conn, data["targets"], people, 6), to=[pn.target_value(t) for t in data["targets"]],
-                               open_groups=any(t[0] != "login" for t in data["targets"]), later=data["date_from"] > _today(), once=once_field())
+                               open_groups=any(t[0] != "login" for t in data["targets"]), later=data["date_from"] > _today(), once=once_field(),
+                               names=_names_mark(got), away=pn.label(conn, away, people, 6) if away else "",
+                               why=_hidden_why(pn.get(conn, news_id) if news_id else None, data["date_to"]))
 
     @app.route("/team/news/check", methods=["POST"])
     @login_required
@@ -236,7 +249,7 @@ def register(app) -> None:
     @app.route("/team/news/save", methods=["POST"])
     @login_required
     def team_news_save():
-        """The one place that sends. The number of people must be the one shown on «Проверьте»: when it moved, the page is shown again."""
+        """The one place that sends. The people must be the ones shown on «Проверьте»: when they changed, the page is shown again."""
         _need()
         conn, news_id = get_conn(), request.form.get("news_id", 0, type=int)
         people = pn.audience(conn)
@@ -244,13 +257,17 @@ def register(app) -> None:
         if again:
             return again
         key = form_once.of(request.form)
-        n = len(pn.who(data["targets"], people))
-        if request.form.get("people", type=int) != n:
+        got = pn.who(data["targets"], people)
+        n = len(got)
+        if request.form.get("people") != _names_mark(got):
             return _check_page(conn, news_id, data, people, moved=True)
         try:
             if news_id:
                 changed = pn.save(conn, news_id, data, people, local_iso(), author(), key)
-                flash("Новость сохранена." + (" Её снова увидят все получатели." if data["again"] else "") if changed else "Изменений нет.", "ok")
+                why = _hidden_why(pn.get(conn, news_id), data["date_to"])
+                tail = {"stopped": " Она снята, её никто не видит: чтобы показать, нажмите «Вернуть».",
+                        "past": " Её срок закончился, никто её не видит."}.get(why, " Её снова увидят все получатели." if data["again"] else "")
+                flash("Новость сохранена." + tail if changed else "Изменений нет.", "info" if why and changed else "ok")
             else:
                 news_id = pn.create(conn, data, people, local_iso(), author(), key)
                 flash("Новость запланирована: появится %s.%s, получателей сейчас %d." % (data["date_from"][8:10], data["date_from"][5:7], n)
@@ -278,7 +295,7 @@ def register(app) -> None:
         flt = request.args.get("s", "")
         flt = flt if flt in SEEN_WORDS else ""
         return render_template("panel_news_card.html", n=row, status=pn.status_of(row, _today()), words=pn.STATUS, today=_today(),
-                               rows=[r for r in rows if not flt or r["state"] == flt], counts=counts, seen_words=SEEN_WORDS, flt=flt,
+                               rows=[r for r in rows if not flt or (r["state"] == flt and not r["gone"])], counts=counts, seen_words=SEEN_WORDS, flt=flt,
                                total=sum(counts.values()), whom=pn.label(conn, pn.targets_of(conn, [news_id])[news_id], pn.audience(conn), 6),
                                by=_who(conn, row["created_by"]), upd=_who(conn, row["updated_by"]) if row["updated_by"] else "",
                                xport=export_view.window(REPORT_X, "/team/news/%d/export" % news_id))
@@ -291,7 +308,7 @@ def register(app) -> None:
         row, dt, flt = _or_404(conn, news_id), app.jinja_env.filters["dt"], request.args.get("s", "")
         words = {"none": "не видел", "seen": "увидел", "closed": "закрыл"}
         rows = [dict(r, state=words[r["state"]] + (" (уже не получатель)" if r["gone"] else ""), seen_at=dt(r["seen_at"]) if r["seen_at"] else "",
-                     closed_at=dt(r["closed_at"]) if r["closed_at"] else "") for r in pn.report(conn, row) if flt not in SEEN_WORDS or r["state"] == flt]
+                     closed_at=dt(r["closed_at"]) if r["closed_at"] else "") for r in pn.report(conn, row) if flt not in SEEN_WORDS or (r["state"] == flt and not r["gone"])]
         try:
             return export_view.send(REPORT_X, lambda fields: rows, name="panel-news-%d" % news_id)
         except ImportError:
@@ -314,5 +331,8 @@ def register(app) -> None:
             conn.rollback()
             flash(BUSY, "error")
         else:
-            flash("%s. %s" % (DONE[how], tally(done, left)) if done else tally(done, left), "ok" if done else "info")
+            text = "%s. %s" % (DONE[how], tally(done, left)) if done else tally(done, left)
+            if how == "extend" and done and any((pn.get(conn, i) or {}).get("stopped_at") for i in request.form.getlist("ids") if i.isdecimal()):
+                text += " Снятые новости по-прежнему не показываются: чтобы показать, нажмите «Вернуть»."
+            flash(text, "ok" if done else "info")
         return redirect(back)

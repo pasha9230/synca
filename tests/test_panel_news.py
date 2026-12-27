@@ -9,7 +9,7 @@ from datetime import datetime
 import pytest
 
 from panel_helpers import login, make_app, post
-from tires_sync import b2b_groups, form_once, functions, panel_news as pn, store, users
+from tires_sync import b2b_groups, form_once, functions, panel_news as pn, roles, store, users
 
 NOW = "2026-12-27T12:00:00"
 TODAY = "2026-12-27"
@@ -59,11 +59,14 @@ def form(**over):
 def send(w, client=None, **over):
     """As a person sends: the form, «Проверьте», its button. Returns the id."""
     client, data = client or w["owner"], form(**over)
+    if data.get("news_id"):
+        data.setdefault("ver", re.search(r'name="ver" value="([^"]*)"', client.get("/team/news/%s/edit" % data["news_id"]).get_data(as_text=True)).group(1))
     page = client.post("/team/news/check", data=dict(data, csrf="tok"))
     assert page.status_code == 200, page.get_data(as_text=True)[-2000:]
     html = page.get_data(as_text=True)
     data[form_once.FIELD] = re.search(r'name="%s" value="([^"]+)"' % form_once.FIELD, html).group(1)
-    data["people"] = re.search(r'name="people" value="(\d+)"', html).group(1)
+    data["people"] = re.search(r'name="people" value="([^"]+)"', html).group(1)
+    data["ver"] = (re.findall(r'name="ver" value="([^"]*)"', html) or [""])[0]
     resp = client.post("/team/news/save", data=dict(data, csrf="tok"))
     assert resp.status_code == 302, resp.get_data(as_text=True)[-2000:]
     w["last_form"] = data
@@ -287,7 +290,8 @@ def test_a_wrong_form_is_shown_again_with_what_was_typed(w, over, words):
     for url in ("/team/news/check", "/team/news/save"):
         resp = w["owner"].post(url, data=dict(form(**over), csrf="tok", people=6))
         html = resp.get_data(as_text=True)
-        assert resp.status_code == 400 and words in html and "Вторая" in html or "body" in over
+        assert resp.status_code == 400 and words in html
+        assert "body" in over or "Вторая" in html
     assert pn.listing(w["conn"], TODAY) == []
 
 
@@ -360,3 +364,95 @@ def test_a_failure_of_the_news_never_breaks_a_page(w, monkeypatch):
     monkeypatch.setattr(pn, "for_people", lambda *a, **k: 1 / 0)
     for who in ("pa", "solo", "dr"):
         assert shown(w, who) == {}
+
+
+# ---- what the review found (2026-12-27) --------------------------------------------------------------------------------------------------------
+
+def test_an_edit_keeps_who_is_away_for_now(w):
+    nid = send(w, to=["login:pa", "login:pb", "drivers"])
+    for who in ("pb", "dr"):
+        users.set_active(w["conn"], who, False, NOW, "owner")
+    w["conn"].commit()
+    html = w["owner"].get("/team/news/%d/edit" % nid).get_data(as_text=True)
+    assert "data-pick-away" in html and 'value="login:pb" checked' in html and 'value="drivers" checked' in html
+    page = w["owner"].post("/team/news/check", data=dict(form(to=["login:pa", "login:pb", "drivers"]), news_id=nid, csrf="tok")).get_data(as_text=True)
+    assert "data-news-away" in page and 'data-news-people>1<' in page
+    send(w, news_id=nid, title="Без опечатки", to=["login:pa", "login:pb", "drivers"])
+    for who in ("pb", "dr"):
+        users.set_active(w["conn"], who, True, NOW, "owner")
+    w["conn"].commit()
+    assert shown(w, "pb") == shown(w, "dr") == shown(w, "pa") == {nid: True}
+    send(w, news_id=nid, title="Без опечатки", to=["login:pa"])                                 # unticked by hand: gone
+    assert shown(w, "pb") == {}
+
+
+def test_a_taken_down_news_is_never_called_shown(w):
+    nid = send(w)
+    w["owner"].post("/team/news/bulk", data=dict(csrf="tok", how="stop", ids=[nid]))
+    page = w["owner"].post("/team/news/check", data=dict(form(again="1"), news_id=nid, csrf="tok")).get_data(as_text=True)
+    assert "data-news-hidden" in page and "Снова всплывёт" not in page
+    send(w, news_id=nid, again="1")
+    html = w["owner"].get("/team/news/%d" % nid).get_data(as_text=True)
+    assert "снова увидят" not in html and "Она снята" in html and shown(w, "pa") == {}
+    w["owner"].post("/team/news/bulk", data=dict(csrf="tok", how="extend", ids=[nid], card=nid, date_to="2027-02-01"))
+    assert "по-прежнему не показываются" in w["owner"].get("/team/news/%d" % nid).get_data(as_text=True)
+    CLOCK["now"] = datetime(2027, 3, 1, 9, 0, 0)                                               # past, its own old end date kept
+    w["conn"].execute("UPDATE panel_news SET stopped_at = ''")
+    w["conn"].commit()
+    send(w, news_id=nid, date_to="2027-02-01", again="1")
+    assert "срок закончился" in w["owner"].get("/team/news/%d" % nid).get_data(as_text=True)
+
+
+def test_two_editors_and_a_deleted_news(w):
+    nid = send(w)
+    send(w, news_id=nid, title="Первый")
+    old = dict(w["last_form"], title="Второй", ver="")                                          # opened before the first one saved
+    old[form_once.FIELD] = "another-key"
+    w["owner"].post("/team/news/save", data=dict(old, csrf="tok"))
+    assert pn.get(w["conn"], nid)["title"] == "Первый" and "Ваша правка не сохранена" in w["owner"].get("/team/news").get_data(as_text=True)
+
+
+def test_another_person_in_place_of_one_is_checked_again(w):
+    page = w["owner"].post("/team/news/check", data=dict(form(to=["points"]), csrf="tok")).get_data(as_text=True)
+    mark = re.search(r'name="people" value="([^"]+)"', page).group(1)
+    users.set_active(w["conn"], "pb", False, NOW, "owner")
+    users.add_user(w["conn"], "pc", PASSWORD, NOW, role="point", point_id=w["b"], display_name="Вера")
+    w["conn"].commit()
+    resp = w["owner"].post("/team/news/save", data=dict(form(to=["points"]), csrf="tok", people=mark))
+    assert "Список получателей изменился" in resp.get_data(as_text=True) and pn.listing(w["conn"], TODAY) == []
+
+
+def test_junk_numbers_are_no_error(w):
+    huge = "9" * 25
+    for ids in (["²"], [huge], ["-1"]):
+        assert w["owner"].post("/team/news/bulk", data=dict(csrf="tok", how="stop", ids=ids)).status_code == 302
+    for url in ("/team/news/" + huge, "/team/news/%s/edit" % huge, "/team/news/new?copy=" + huge):
+        assert w["owner"].get(url).status_code == 404
+    assert post(as_user(w, "pa"), "/panel-news/%s/close" % huge, "tok").status_code == 404
+
+
+def test_a_role_given_the_function_sends(w):
+    part = as_user(w, "part")
+    assert part.get("/team/news").status_code == 403
+    roles.set_role(w["conn"], "partner", {}, set(roles.role_perms(w["conn"], "partner")["rights"]) | {"panel_news"}, NOW, "owner")
+    assert part.get("/team/news").status_code == 200 and "data-news-tab" in part.get("/team").get_data(as_text=True)
+    nid = send(w, part)
+    assert shown(w, "pa") == {nid: True} and audits(w, "panel_news_sent")[0][0] == "part"
+
+
+def test_a_busy_base_answers_503_and_a_renamed_login_keeps_its_cross(w, monkeypatch):
+    import sqlite3
+    nid = send(w, to=["login:pa"])
+    client = as_user(w, "pa")
+    real = pn.mark
+
+    def busy(*args):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(pn, "mark", busy)
+    assert post(client, "/panel-news/%d/close" % nid, "tok", round=1).status_code == 503
+    monkeypatch.setattr(pn, "mark", real)
+    post(client, "/panel-news/%d/close" % nid, "tok", round=1)
+    users.rename_login(w["conn"], "pa", "pa-new")
+    w["conn"].commit()
+    HOME["pa-new"] = "/my-point"
+    assert shown(w, "pa-new") == {nid: False}

@@ -104,9 +104,18 @@ def who(targets: Iterable[Target], people: List[dict]) -> List[dict]:
     return [p for p in people if _hits(targets, p)]
 
 
-def clean_targets(values: Iterable[str], people: List[dict]) -> List[Target]:
+def away(values: Iterable[str], people: List[dict], old: Iterable[Target] = ()) -> List[Target]:
+    """Of the choice — what the form has nobody to show for now: a group that is empty at the moment, and (`old`: the targets kept) a company
+    or a person switched off. An edit keeps them: once back, they see the news again."""
+    values, there = {str(v) for v in values}, {p["group"] for p in people}
+    companies, logins = {p["company_id"] for p in people}, {p["login"] for p in people}
+    out = [(k, 0, "") for k in GROUPS if k != "all" and k in values and k not in there]
+    return out + [t for t in old if target_value(t) in values and ((t[0] == "company" and t[1] not in companies) or (t[0] == "login" and t[2] not in logins))]
+
+
+def clean_targets(values: Iterable[str], people: List[dict], old: Iterable[Target] = ()) -> List[Target]:
     """The choice of the form («all», «points», «company:5», «login:anna») as targets: only what is there now, and nothing twice — a
-    company or a person inside a chosen group is that group's."""
+    company or a person inside a chosen group is that group's. `old`: see away()."""
     values = {str(v) for v in values}
     if "all" in values:
         return [("all", 0, "")]
@@ -114,7 +123,8 @@ def clean_targets(values: Iterable[str], people: List[dict]) -> List[Target]:
     companies = {p["company_id"]: p["group"] for p in people if p["company_id"]}
     chosen = sorted(c for c, group in companies.items() if "company:%d" % c in values and group not in groups)
     out: List[Target] = [(k, 0, "") for k in groups] + [("company", c, "") for c in chosen]
-    return out + [("login", 0, p["login"]) for p in people if "login:" + p["login"] in values and not _hits(out, p)]
+    out += [("login", 0, p["login"]) for p in people if "login:" + p["login"] in values and not _hits(out, p)]
+    return out + [t for t in away(values, people, old) if t not in out]
 
 
 def target_value(target: Target) -> str:
@@ -156,6 +166,8 @@ def status_of(row: dict, today: str) -> str:
 
 
 def get(conn, news_id) -> Optional[dict]:
+    if not 0 < int(news_id) < 2 ** 63:                          # a number no row can have
+        return None
     row = conn.execute(_SELECT + " AND id = ?", (news_id,)).fetchone()
     return dict(zip(_COLS, row)) if row else None
 
@@ -253,8 +265,9 @@ def _day(value, name: str, field: str) -> date:
         raise NewsError("%s: выберите дату." % name, field) from None
 
 
-def clean(form, people: List[dict], today: str, old: Optional[dict] = None) -> dict:
-    """The news of the form, checked: {"title", "subtitle", "body", "date_from", "date_to", "targets", "again"}."""
+def clean(form, people: List[dict], today: str, old: Optional[dict] = None, kept: Iterable[Target] = ()) -> dict:
+    """The news of the form, checked: {"title", "subtitle", "body", "date_from", "date_to", "targets", "again", "ver"}. `old`, `kept`: the row
+    edited and its targets now; `ver`: the updated_at the form was opened with."""
     title = _line(form.get("title"), TITLE_MAX, "Заголовок", "title")
     if not title:
         raise NewsError("Заголовок: впишите его.", "title")
@@ -269,11 +282,12 @@ def clean(form, people: List[dict], today: str, old: Optional[dict] = None) -> d
         raise NewsError("Срок новости — не больше года.", "date_to")
     if end.isoformat() < today and not (old and old["date_to"] == end.isoformat()):
         raise NewsError("Дата «по» уже прошла: новость никто не увидит.", "date_to")
-    targets = clean_targets(form.getlist("to"), people)
-    if not targets or not who(targets, people):
+    kept = list(kept)
+    targets = clean_targets(form.getlist("to"), people, kept)
+    if not targets or not (who(targets, people) or set(targets) & set(kept)):
         raise NewsError("Выберите, кому показать новость.", "to")
     return {"title": title, "subtitle": subtitle, "body": body, "date_from": start.isoformat(), "date_to": end.isoformat(), "targets": targets,
-            "again": form.get("again") == "1"}
+            "again": form.get("again") == "1", "ver": str(form.get("ver") or "")}
 
 
 def _tx(conn, work):
@@ -318,9 +332,12 @@ def save(conn, news_id: int, data: dict, people: List[dict], now: str, author: s
 
     def work():
         form_once.take(conn, once, now)
-        conn.execute("UPDATE panel_news SET title = ?, subtitle = ?, body = ?, date_from = ?, date_to = ?, round = round + ?, updated_at = ?, updated_by = ? "
-                     "WHERE id = ?", (data["title"], data["subtitle"], data["body"], data["date_from"], data["date_to"], 1 if data["again"] else 0, now,
-                                      author, news_id))
+        done = conn.execute("UPDATE panel_news SET title = ?, subtitle = ?, body = ?, date_from = ?, date_to = ?, round = round + ?, updated_at = ?, "
+                            "updated_by = ? WHERE id = ? AND deleted_at = '' AND updated_at = ?",
+                            (data["title"], data["subtitle"], data["body"], data["date_from"], data["date_to"], 1 if data["again"] else 0, now, author,
+                             news_id, data["ver"])).rowcount
+        if not done:                                                # deleted or changed by another person since the form was opened
+            raise NewsError("Новость тем временем изменили или удалили. Ваша правка не сохранена: откройте новость заново.")
         _put_targets(conn, news_id, data["targets"])
         store.write_audit(conn, now, author, "panel_news_saved", {"id": news_id, "title": data["title"], "changed": changed, "again": data["again"],
                                                                   "whom": label(conn, data["targets"], people)}, commit=False)
@@ -336,7 +353,7 @@ def bulk(conn, ids: Iterable, how: str, now: str, author: str, date_to: str = ""
     """«Снять», «Вернуть», «Продлить» (`date_to`), «Удалить» of the ticked news: (done, {why: how many were left})."""
     if how not in BULK:
         raise NewsError("Выберите действие.")
-    wanted = sorted({int(i) for i in ids if str(i).isdigit()})
+    wanted = sorted({int(i) for i in ids if re.fullmatch(r"[0-9]{1,18}", str(i))})
     if not wanted:
         raise NewsError("Не выбрано ни одной новости.")
     today = now[:10]
