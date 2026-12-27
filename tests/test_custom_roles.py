@@ -120,6 +120,7 @@ TIKTAK_FORMS = ("tiktak_save", "tiktak_switch", "tiktak_copy", "tiktak_delete", 
 
 
 NEWS_FORMS = ("team_news_check", "team_news_save", "team_news_bulk")   # 2026-12-27: function panel_news, only the administrator by default
+NEWS_FILES = ("team_news_export", "team_news_report_export")            # «Выгрузить» of the same function
 
 
 def _old_functions(role):
@@ -188,7 +189,7 @@ def test_every_built_in_role_keeps_exactly_its_rights_on_every_page_and_every_fo
                     old = _outcome(_old_check_access)
                     if method == "POST" and rule.endpoint in TIKTAK_FORMS and common.current_user()["role"] == "partner":
                         old = 200                       # the owner 2026-12-25: the partner makes his own automations of «Тик-Так»
-                    if method == "POST" and rule.endpoint in NEWS_FORMS and common.current_user()["role"] != "owner" and old == 200:
+                    if (rule.endpoint in NEWS_FORMS or rule.endpoint in NEWS_FILES) and common.current_user()["role"] != "owner" and old == 200:
                         old = 403                       # «менять» of «Команда» is not enough to send a news
                 assert new == old, (login, as_point, method, rule.endpoint, new, old)
                 checked += 1
