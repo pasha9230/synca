@@ -100,6 +100,6 @@
 <dl class="uh-roles">{% for key, label in builtin_roles.items() %}<dt>{{ label }}</dt>
 {% for lv, word in ((2, "Меняет"), (1, "Смотрит")) %}{% set names = [] %}{% for s, name in sections.items() if s != "self" and matrix[key].sections.get(s, 0) == lv %}{% set _ = names.append(name) %}{% endfor %}{% if names %}<dd><span class="muted">{{ word }}:</span> {{ names|join(", ") }}</dd>{% endif %}{% endfor %}
 {% set extra = [] %}{% for r in rights if r in matrix[key].rights %}{% set _ = extra.append(rights[r]) %}{% endfor %}{% if extra %}<dd><span class="muted">Особые права:</span> {{ extra|join(", ") }}</dd>{% endif %}
-{% endfor %}</dl><p class="muted small">Свои роли и личные права — в «Настройки → Роли и права». Менеджер точки видит заказы своей точки, чаты её аккаунта Авито (выбирается в «Подключения → Наши точки») и уведомления по ним.</p></div></section>
+{% endfor %}</dl><p class="muted small">Чего нет в списке, роль не видит. Свои роли и личные права — в «Настройки → Роли и права». Менеджер точки видит заказы своей точки, чаты её аккаунта Авито (выбирается в «Подключения → Наши точки») и уведомления по ним.</p></div></section>
 {% endif %}
 {% endblock %}

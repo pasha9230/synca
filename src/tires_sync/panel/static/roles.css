@@ -22,7 +22,7 @@ form.rl-role .select{flex:1 1 150px;width:auto;min-width:0;max-width:240px;min-h
   .rl-person .rl-links{grid-column:3;justify-content:flex-start}
 }
 @container (max-width:460px){
-  .rl-person{grid-template-columns:36px minmax(0,1fr);padding:12px 0}
+  .rl-person{grid-template-columns:36px minmax(0,1fr);row-gap:var(--s-2);padding:12px 0}
   .rl-person .rl-role,.rl-person .rl-links{grid-column:1/-1}
   .rl-person form.rl-role .select{max-width:none;flex:1 1 100%}
   .rl-person form.rl-role .btn{flex:1 1 100%}

@@ -78,7 +78,7 @@ def test_the_people_and_the_roles_fit_the_window(served, browser, width):
         for url in PAGES:
             assert page.goto(base + url).status == 200
             assert page.evaluate("Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)") <= width, (width, url)
-            assert page.evaluate(OUT) == [], (width, url)
+            assert page.locator(".page .card").count() and page.evaluate(OUT) == [], (width, url)
             if url in LISTS and width >= 1210:
                 assert page.evaluate(WIDE) <= 1, (width, url)                 # the list of the people needs no scrolling beside the menus
         page.goto(base + "/settings/roles")
