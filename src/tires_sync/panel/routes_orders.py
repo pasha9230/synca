@@ -734,16 +734,18 @@ def only_ids(data: dict, ids: Optional[set]) -> dict:
 TYRE_SIZE = re.compile(r"(?<!\d)(\d{3})\s*/\s*(\d{2})\s*(?:/\s*Z?[RР]?|Z?[RР]|\s)\s*(\d{2})(?!\d)\s?([CС](?!\w))?", re.I)      # the Latin and the Cyrillic R, C
 
 
-def short_tyre(name: str, brand_key: str) -> str:
-    """The brand and the size of a position for the card of the board («IKON 205/55 R16», the owner's mockup 2026-12-26), as its name writes
-    them. '' when the name has not both (a wheel, a position typed by hand): the board shows the whole name then."""
+def short_tyre(name: str, brand_key: str) -> tuple:
+    """(the brand, the size) of a position for the card of the board («IKON», «205/55 R16», the owner's mockup 2026-12-26), as its name writes
+    them. The size is never cut there, the brand may be; a name without the brand of the key gives its words before (or after) the size.
+    () without a size (a wheel, a position typed by hand): the board shows the whole name then."""
     size, key = TYRE_SIZE.search(name or ""), re.sub(r"^S\d+:", "", str(brand_key or "")).strip()
-    if not size or not key:
-        return ""
+    if not size:
+        return ()
     found = None
-    for word in (key, key.split()[0]):                       # «IKON TYRES» of the key is «IKON» in the name
+    for word in (key, key.split()[0]) if key else ():        # «IKON TYRES» of the key is «IKON» in the name
         found = found or re.search(r"(?<!\w)%s(?!\w)" % re.escape(word), name, re.I)
-    return "%s %s/%s R%s%s" % ((found.group(0),) + size.group(1, 2, 3) + ("C" if size.group(4) else "",)) if found else ""
+    brand = found.group(0) if found else name[:size.start()].strip() or name[size.end():].strip()
+    return brand, "%s/%s R%s%s" % (size.group(1, 2, 3) + ("C" if size.group(4) else "",))
 
 
 CARD_LAYOUT = "order.card.layout"      # user_pref: the three columns of the card in «Новый вид» — {"w": [3 shares], "off": [3 folded]}
@@ -980,7 +982,7 @@ def register(app) -> None:
 
     def board_positions(conn) -> dict:
         """The positions of every order for the card of the board (view only): {order: {"n": positions, "qty": pieces, "name": the first
-        one, "short": its brand and size}}."""
+        one, "short": (its brand, its size)}}."""
         found: dict = {}
         for order_id, name, qty, brand in conn.execute("SELECT order_id, name, qty, brand_key FROM order_item ORDER BY id"):
             row = found.get(order_id) or found.setdefault(order_id, {"n": 0, "qty": 0, "name": name, "short": short_tyre(name, brand)})

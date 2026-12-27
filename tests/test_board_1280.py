@@ -22,14 +22,15 @@ def tile(text, cid):
 
 
 @pytest.mark.parametrize("name, key, short", [
-    ("Nokian Hakkapeliitta 10 205/55 R16", "nokian", "Nokian 205/55 R16"),
-    ("IKON 205/55/16 T 94 Test Model", "IKON TYRES", "IKON 205/55 R16"),
-    ("Кама Евро 185/75 Р16С 104", "S2:КАМА", "Кама 185/75 R16C"),
-    ("Диск 6.5x16 5x114.3 ET45", "KIK", ""),              # no size of a tyre: the whole name
-    ("Шины 205/55 R16", "", ""),                         # typed by hand, no brand: the whole name
-    ("Autograph 205/55 R16", "IKON", ""),                # the name does not say the brand
-    ("", "IKON", "")])
-def test_the_short_name_is_the_brand_and_the_size_or_nothing(name, key, short):
+    ("Nokian Hakkapeliitta 10 205/55 R16", "nokian", ("Nokian", "205/55 R16")),
+    ("IKON 205/55/16 T 94 Test Model", "IKON TYRES", ("IKON", "205/55 R16")),
+    ("Кама Евро 185/75 Р16С 104", "S2:КАМА", ("Кама", "185/75 R16C")),
+    ("Диск 6.5x16 5x114.3 ET45", "KIK", ()),              # no size of a tyre: the whole name
+    ("Шины 205/55 R16", "", ("Шины", "205/55 R16")),     # typed by hand, no brand: its words, the size still whole
+    ("Autograph 205/55 R16", "IKON", ("Autograph", "205/55 R16")),      # the name does not say the brand
+    ("215/65 R16", "", ("", "215/65 R16")),
+    ("", "IKON", ())])
+def test_the_short_name_is_the_brand_and_the_size_apart_or_nothing(name, key, short):
     assert short_tyre(name, key) == short
 
 
@@ -37,7 +38,7 @@ def test_a_card_has_three_lines_and_the_whole_name_in_the_hint(w):  # noqa: F811
     flag(w, "all")
     text = html(client_of(w, "owner"), "/orders")
     a = tile(text, w["ids"]["a"])
-    assert 'title="Nokian Hakkapeliitta 10 205/55 R16"' in a and '<b class="o2-model o2-model--short">Nokian 205/55 R16</b>' in a
+    assert 'title="Nokian Hakkapeliitta 10 205/55 R16"' in a and '<b class="o2-model o2-model--short"><span class="o2-brand">Nokian</span> <span class="o2-size">205/55 R16</span></b>' in a
     first, second = a.index('class="o2-t1"'), a.index('class="o2-items"')
     assert first < a.index('class="o2-sum"') < second < a.index("data-qty>4 шт.") < a.index('class="o2-line3"') < a.index("дн.")    # the sum beside №
     c = tile(text, w["ids"]["c"])
@@ -99,6 +100,16 @@ def test_an_empty_stage_is_a_strip_that_opens_and_a_stage_with_orders_is_not(w):
         assert "is-folded" in cls and '<button type="button" class="col-head" data-fold-toggle aria-expanded="false" aria-controls="col-body-%s"' % sid in inside
         assert '<span class="col-name">%s</span> <span class="o2-count">0</span>' % name in inside
     assert all("is-folded" not in cls and "data-fold-toggle" not in inside for cls, sid, inside in busy)
+
+
+def test_the_size_of_a_tyre_is_never_cut_only_the_brand_is():
+    """«CORDIANT 215/65... · 4 шт.» on a window of 1200px (2026-12-27): the size matters more than the brand."""
+    css = (STATIC / "office2.css").read_text(encoding="utf-8")
+    size = re.search(r"body\.o2 \.o2-size\{([^}]*)\}", css).group(1)
+    brand = re.search(r"body\.o2 \.o2-brand\{([^}]*)\}", css).group(1)
+    assert "flex:none" in size and "white-space:nowrap" in size and "ellipsis" not in size and "overflow" not in size
+    assert "min-width:0" in brand and "text-overflow:ellipsis" in brand
+    assert "flex-wrap:wrap" in re.search(r"\.o2-card--col \.o2-items\{([^}]*)\}", css).group(1)                 # «· 4 шт.» goes to a second line
 
 
 def test_the_board_scrolls_and_its_columns_keep_200px():
