@@ -328,6 +328,10 @@ def save(conn, news_id: int, data: dict, people: List[dict], now: str, author: s
     return _tx(conn, work)
 
 
+def _said(conn, now: str, author: str, action: str, row: dict, **more) -> None:
+    store.write_audit(conn, now, author, action, dict(more, id=row["id"], title=row["title"]), commit=False)
+
+
 def bulk(conn, ids: Iterable, how: str, now: str, author: str, date_to: str = "") -> Tuple[int, Dict[str, int]]:
     """«Снять», «Вернуть», «Продлить» (`date_to`), «Удалить» of the ticked news: (done, {why: how many were left})."""
     if how not in BULK:
@@ -350,12 +354,13 @@ def bulk(conn, ids: Iterable, how: str, now: str, author: str, date_to: str = ""
             if row is None:
                 skip("уже удалена")
                 continue
-            status, detail = status_of(row, today), {"id": news_id, "title": row["title"]}
+            status = status_of(row, today)
             if how == "stop":
                 if status not in ("active", "planned"):
                     skip("уже не показывается")
                     continue
                 conn.execute("UPDATE panel_news SET stopped_at = ?, stopped_by = ? WHERE id = ?", (now, author, news_id))
+                _said(conn, now, author, "panel_news_stopped", row)
             elif how == "resume":
                 if status != "stopped":
                     skip("не снята")
@@ -364,6 +369,7 @@ def bulk(conn, ids: Iterable, how: str, now: str, author: str, date_to: str = ""
                     skip("срок закончился: сначала измените даты")
                     continue
                 conn.execute("UPDATE panel_news SET stopped_at = '', stopped_by = '' WHERE id = ?", (news_id,))
+                _said(conn, now, author, "panel_news_resumed", row)
             elif how == "extend":
                 if until <= row["date_to"]:
                     skip("новая дата не позже нынешней")
@@ -372,11 +378,10 @@ def bulk(conn, ids: Iterable, how: str, now: str, author: str, date_to: str = ""
                     skip("срок больше года")
                     continue
                 conn.execute("UPDATE panel_news SET date_to = ?, updated_at = ?, updated_by = ? WHERE id = ?", (until, now, author, news_id))
-                detail.update(was=row["date_to"], to=until)
+                _said(conn, now, author, "panel_news_extended", row, was=row["date_to"], to=until)
             else:
                 conn.execute("UPDATE panel_news SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, news_id))
-            store.write_audit(conn, now, author, {"stop": "panel_news_stopped", "resume": "panel_news_resumed", "extend": "panel_news_extended",
-                                                  "delete": "panel_news_deleted"}[how], detail, commit=False)
+                _said(conn, now, author, "panel_news_deleted", row)
             done.append(news_id)
     _tx(conn, work)
     return len(done), left
