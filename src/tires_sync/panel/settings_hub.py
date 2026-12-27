@@ -17,7 +17,7 @@ from typing import List, Optional
 from flask import current_app, g, request
 from werkzeug.exceptions import HTTPException
 
-from .common import SECTION_OF, can, current_user, has_right
+from .common import SECTION_OF, can, current_user, has_right, sums_open
 from .. import users
 
 # the places of the settings: «Настройки (общие)» and the sections of the menu (nav_catalog.MENU, in its order)
@@ -261,7 +261,7 @@ def opens(path: str) -> bool:
         return False
     if section == "analytics" and not users.has_right(perms, "money"):
         return False
-    return True
+    return sums_open(endpoint)
 
 
 def allowed(href: str) -> bool:
