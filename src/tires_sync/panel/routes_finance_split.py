@@ -29,6 +29,12 @@ def _fail(err) -> Response:
     return redirect(_back())
 
 
+def _late(conn, back: str, period_id=None) -> dict:
+    """What _points_late.html shows: the accruals of the points changed after a closing (fs.points_late)."""
+    return {"late": fs.points_late(conn, period_id), "late_back": back,
+            "late_today_closed": finance.closed_period(conn, local_iso()[:10]) is not None}
+
+
 def _seen_event(event: dict) -> dict:
     """A record of the journal for who may not see the profit: «Период … закрыт» without who gets how much."""
     if event["action"] != "close" or shows("profit"):
@@ -67,9 +73,10 @@ def register(app) -> None:
         closed = next((p for p in fs.periods(conn) if p["start"] == start and p["end"] == end), None)
         return render_template("finance_split.html", tab="split", start=start, end=end, today=today, result=result, error=error,
                                closed=closed, data=fs.settings(conn), periods=fs.periods(conn), imports=fs.imports(conn),
-                               adjusts=fs.list_adjusts(conn, start, end), names=_names(conn), roles=fs.ROLES, split_label=fs.split_label,
+                               adjusts=sorted(fs.list_adjusts(conn, start, end) + fs.list_points_late(conn, start, end),
+                                              key=lambda a: (a["day"], a["id"])), names=_names(conn), roles=fs.ROLES, split_label=fs.split_label,
                                events=[_seen_event(e) for e in finance.list_events(conn) if e["kind"] in ("split", "import", "advance")][:40],
-                               repeats_open=_repeats_open(conn))
+                               repeats_open=_repeats_open(conn), **_late(conn, "split"))
 
     @app.route(PAGE + "/settings")
     @login_required
@@ -149,7 +156,7 @@ def register(app) -> None:
         mine = request.args.get("mine", "").strip()[:40]
         found = close_wizard.check(conn, start, end, mine, today)
         done = fs.get_period(conn, int(request.args["closed"])) if request.args.get("closed", "").isdigit() else None
-        return render_template("finance_close.html", tab="split", w=found, mine=mine, today=today, done=done)
+        return render_template("finance_close.html", tab="split", w=found, mine=mine, today=today, done=done, **_late(conn, "close"))
 
     @app.route("/finance/close", methods=["POST"])
     @login_required
@@ -186,10 +193,32 @@ def register(app) -> None:
         period = fs.get_period(conn, period_id)
         if period is None:
             abort(404)
+        done = [dict(a, can_undo=finance.closed_period(conn, a["day"]) is None) for a in fs.list_points_late(conn, period_id=period_id)]
         return render_template("finance_split.html", tab="split", start=period["start"], end=period["end"], today=local_iso()[:10],
                                result=period["result"], error="", closed=period, snapshot=True, data=fs.settings(conn),
                                periods=fs.periods(conn), imports=fs.imports(conn), adjusts=[], names=_names(conn), roles=fs.ROLES,
-                               split_label=fs.split_label, events=[])
+                               split_label=fs.split_label, events=[], late_done=done, **_late(conn, "period", period_id))
+
+    @app.route(PAGE + "/period/<int:period_id>/points-late", methods=["POST"])
+    @login_required
+    def finance_split_points_late(period_id):
+        """«Учесть в следующем периоде» (the owner 2026-12-26): one correction of today for what the points were accrued after the closing;
+        the sum is counted again on the server, a second press writes nothing (fs.count_points_late)."""
+        _who()
+        from urllib.parse import urlencode
+        form = request.form
+        back = {"period": PAGE + "/period/%d" % period_id,
+                "close": "/finance/close?" + urlencode({k: form.get(k, "")[:40] for k in ("from", "to", "mine")})}.get(form.get("back"))
+        if back is None:
+            back = PAGE + ("?" + urlencode({k: form[k][:10] for k in ("from", "to")}) if form.get("from") and form.get("to") else "")
+        try:
+            got = fs.count_points_late(get_conn(), period_id, form.get("amount", ""), local_iso(), author())
+        except finance.FinanceError as err:
+            flash(str(err))
+            return redirect(back)
+        flash("Учтено: корректировка %s от %s. Закрытый расчёт не изменился; отменить можно на странице закрытого периода." % (
+            fs._signed(got["amount"]), finance._ru_day(got["day"])))
+        return redirect(back)
 
     @app.route(PAGE + "/period/<int:period_id>/act.xlsx")
     @login_required

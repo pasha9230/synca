@@ -1,0 +1,18 @@
+{# «После закрытия периода точкам начислено ещё N ₽» (the owner 2026-12-26; finance_split.points_late, routes_finance_split): included by the
+   closed count, «Деление прибыли» and «Закрыть период». `late` — the differences, `late_today_closed` — today lies in a closed period,
+   `late_back` — the page to come back to, `late_done` — the corrections of this closed period (its page only). Nothing is written
+   without a press. #}
+{% for l in late %}<section class="card" style="margin-bottom:var(--s-4)" data-points-late="{{ l.id }}"><div class="card-body">
+<strong class="text-err">{% if l.amount > 0 %}После закрытия периода {{ l.start|day }}–{{ l.end|day }} точкам начислено ещё {{ l.amount|money }}{% else %}После закрытия периода {{ l.start|day }}–{{ l.end|day }} точкам снято {{ (-l.amount)|money }} начислений{% endif %}</strong>
+<div class="small">{% if l.amount > 0 %}Эта сумма не вошла ни в один период.{% else %}В закрытом расчёте точкам посчитано больше, чем начислено сейчас.{% endif %} Закрытый расчёт не меняется: разницу можно учесть корректировкой сегодняшним днём.</div>
+{% if l.manual %}<div class="small text-err" data-points-late-manual>По этому периоду уже есть корректировки, внесённые вручную:{% for a in l.manual %} {{ a.day|day }} · {{ a.account }} · {{ a.amount|money }} · {{ a.reason }};{% endfor %} если начисления точкам в них уже учтены — не нажимайте кнопку, иначе сумма учтётся дважды.</div>{% endif %}
+{% if can_post("finance_split_points_late") %}{% if late_today_closed %}<div class="small muted" data-points-late-shut>Сегодняшний день входит в закрытый период: учесть можно будет в первый открытый день.</div>
+{% else %}<form method="post" action="/finance/split/period/{{ l.id }}/points-late" style="margin-top:var(--s-3)" data-once
+ data-confirm-title="Учесть в следующем периоде?" data-confirm="{% if l.manual %}По этому периоду уже есть ручные корректировки ({{ l.manual|length }} шт.). Если начисления точкам в них уже учтены, не нажимайте — сумма учтётся второй раз. {% endif %}{% if l.amount > 0 %}Расход «Точкам» на {{ l.amount|money }} запишется{% else %}Расход «Точкам» уменьшится на {{ (-l.amount)|money }}{% endif %} сегодняшним днём. Закрытый расчёт не изменится. Корректировку можно отменить, пока её день не закрыт." data-confirm-ok="Учесть">
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="amount" value="{{ '%.2f'|format(l.amount) }}"><input type="hidden" name="back" value="{{ late_back }}">
+<input type="hidden" name="from" value="{{ w.start if w else start }}"><input type="hidden" name="to" value="{{ w.end if w else end }}"><input type="hidden" name="mine" value="{{ mine or '' }}">
+<button class="btn btn--primary" style="min-height:44px">Учесть в следующем периоде</button></form>{% endif %}{% endif %}
+</div></section>{% endfor %}
+{% for a in late_done or [] %}<section class="card" style="margin-bottom:var(--s-4)" data-points-late-done="{{ a.id }}"><div class="card-body small">{{ a.reason }}: {{ (-a.amount)|money }} — учтено корректировкой {{ a.day|day }}, в расчёте того периода.
+{% if a.can_undo and can_post("finance_split_adjust_delete") %}<form method="post" action="/finance/split/adjust/{{ a.id }}/delete" class="inline" data-once data-confirm-title="Отменить корректировку?" data-confirm="{{ a.reason }}: {{ (-a.amount)|money }}. Предупреждение появится снова." data-confirm-ok="Отменить корректировку" data-confirm-danger>
+<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ start }}"><input type="hidden" name="to" value="{{ end }}"><button class="btn btn--secondary btn--xs">Отменить корректировку</button></form>{% endif %}</div></section>{% endfor %}
