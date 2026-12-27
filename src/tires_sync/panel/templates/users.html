@@ -36,7 +36,7 @@
 {% if tab == "staff" %}<select class="select" name="role" aria-label="Роль"><option value="">Все роли</option>{% for key, label in roles.items() if key not in ("point", "client", "driver") %}<option value="{{ key }}"{% if key == f.role %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% endif %}
 {% if tab != "deleted" %}<select class="select" name="status" aria-label="Статус"><option value="">Все статусы</option><option value="active"{% if f.status == "active" %} selected{% endif %}>Активен</option><option value="off"{% if f.status == "off" %} selected{% endif %}>Выключен</option><option value="idle"{% if f.status == "idle" %} selected{% endif %}>Не входил 14+ дней</option></select>{% endif %}
 <button class="btn btn--secondary">Показать</button>{% if filtered %}<a class="btn btn--link-gray" href="/users?tab={{ tab }}">Сбросить</a>{% endif %}</form>
-<section class="card"><div class="card-body table-x"><table class="table uh-table"><thead><tr><th>Пользователь</th><th>Роль</th><th>Статус</th>{% if tab == "deleted" %}<th>Удалён</th><th>Можно вернуть до</th><th></th>{% else %}<th>Последний вход</th><th class="hide-m">Устройство · IP</th><th class="hide-m">Создан</th>{% endif %}</tr></thead><tbody>
+<section class="card uh-list"><div class="card-body table-x"><table class="table uh-table"><thead><tr><th>Пользователь</th><th>Роль</th><th>Статус</th>{% if tab == "deleted" %}<th>Удалён</th><th>Можно вернуть до</th><th></th>{% else %}<th>Последний вход</th><th class="hide-m">Устройство · IP</th><th class="hide-m uh-made">Создан</th>{% endif %}</tr></thead><tbody>
 {% for u in users_list %}<tr{% if not u.active %} class="muted"{% endif %} data-user="{{ u.login }}">
 <td><a class="uh-user" href="/users/u/{{ u.login }}"><span class="uh-av" aria-hidden="true">{{ (u.display_name or u.login)[:2]|upper }}</span><span><b>{{ u.display_name or u.login }}</b><small>{{ u.login }}</small></span></a></td>
 <td>{{ roles.get(u.role_key, u.role|role_label) }}{% if u.point_id %}<div class="small muted">{{ points.get(u.point_id, "точка №%s" % u.point_id) }}</div>{% endif %}</td>
@@ -45,7 +45,7 @@
 <td>{% if can_post("users_restore") %}<form method="post" action="/users/{{ u.login }}/restore" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="btn btn--secondary btn--sm">Восстановить</button></form>{% endif %}</td>
 {% else %}<td>{% if u.last %}{{ u.last.at|dt_utc }}{% else %}<span class="muted">не входил</span>{% endif %}</td>
 <td class="hide-m">{% if u.last %}{{ u.last.device or "—" }}{% if u.last.ip %}<div class="small muted">{{ u.last.ip }}</div>{% endif %}{% else %}—{% endif %}</td>
-<td class="hide-m">{{ u.created|dt_utc }}</td>{% endif %}</tr>
+<td class="hide-m uh-made">{{ u.created|dt_utc }}</td>{% endif %}</tr>
 {% else %}<tr><td colspan="6" class="muted">{% if filtered %}Под фильтр никто не попал.{% elif tab == "deleted" %}Удалённых за последние 30 дней нет.{% else %}Пока никого: пригласите во вкладке «Приглашения».{% endif %}</td></tr>{% endfor %}
 </tbody></table>
 {% if resets %}<h3 style="margin-top:var(--s-3)">Ссылки «Сбросить вход»</h3><div class="table-x"><table class="table"><thead><tr><th>Логин</th><th>Действует до</th><th>Кто выдал</th><th></th></tr></thead><tbody>
@@ -96,10 +96,10 @@
 {% if can_post("users_sheet_label") %}<form method="post" action="/users/{{ main_login }}/sheet-label" class="row" style="gap:var(--s-2);align-items:flex-end;margin-top:var(--s-3)"><input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <label class="field"><span class="label">Подпись в таблице заказов</span><input class="input" name="sheet_label" maxlength="40" value="{{ sheet_labels.get(main_login, '') }}" autocomplete="off"></label><button class="btn btn--secondary btn--sm">Сохранить</button></form>
 <p class="small muted">Колонка «Аккаунт» Google-таблицы: у заказа, за который человек отвечает, пишется его подпись. Подписи нет: подпись аккаунта Авито. Подпись сотрудника задаётся в его карточке (клик по строке выше).</p>{% endif %}</section>
-<section class="card" style="margin-top:var(--s-4)"><div class="card-body" style="overflow-x:auto"><h2>Что видит каждая роль</h2>
-<div class="table-x"><table class="table"><thead><tr><th>Роль</th>{% for key, label in sections.items() if key != "self" %}<th>{{ label }}</th>{% endfor %}<th>Особые права</th></tr></thead><tbody>
-{% for key, label in builtin_roles.items() %}<tr><td>{{ label }}</td>{% for s in sections if s != "self" %}{% set lv = matrix[key].sections.get(s, 0) %}<td>{{ ("—", "смотреть", "менять")[lv] }}</td>{% endfor %}
-<td>{% for r in rights if r in matrix[key].rights %}{{ rights[r] }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td></tr>{% endfor %}
-</tbody></table></div><p class="muted small">Свои роли и личные права — в «Настройки → Роли и права». Менеджер точки видит заказы своей точки, чаты её аккаунта Авито (выбирается в «Подключения → Наши точки») и уведомления по ним.</p></div></section>
+<section class="card" style="margin-top:var(--s-4)"><div class="card-body"><h2>Что видит каждая роль</h2>
+<dl class="uh-roles">{% for key, label in builtin_roles.items() %}<dt>{{ label }}</dt>
+{% for lv, word in ((2, "Меняет"), (1, "Смотрит")) %}{% set names = [] %}{% for s, name in sections.items() if s != "self" and matrix[key].sections.get(s, 0) == lv %}{% set _ = names.append(name) %}{% endfor %}{% if names %}<dd><span class="muted">{{ word }}:</span> {{ names|join(", ") }}</dd>{% endif %}{% endfor %}
+{% set extra = [] %}{% for r in rights if r in matrix[key].rights %}{% set _ = extra.append(rights[r]) %}{% endfor %}{% if extra %}<dd><span class="muted">Особые права:</span> {{ extra|join(", ") }}</dd>{% endif %}
+{% endfor %}</dl><p class="muted small">Чего нет в списке, роль не видит. Свои роли и личные права — в «Настройки → Роли и права». Менеджер точки видит заказы своей точки, чаты её аккаунта Авито (выбирается в «Подключения → Наши точки») и уведомления по ним.</p></div></section>
 {% endif %}
 {% endblock %}
