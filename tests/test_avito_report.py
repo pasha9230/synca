@@ -222,6 +222,7 @@ def test_the_problems_go_to_everybody_when_the_chosen_person_cannot_see_them(tmp
     owner = app.test_client()
     login(owner)
     assert "нужно пополнить аванс" not in owner.get("/").get_data(as_text=True)
+    users.add_user(conn, "boss2", "длинный-пароль-2", "2026-10-07T10:00:00")          # the last administrator is never switched off (users._keep_an_owner, 2026-12-26)
     users.set_active(conn, "zamantyres", False, "2026-10-08T10:00:00", "owner")
     conn.commit()
     assert "нужно пополнить аванс" in owner.get("/").get_data(as_text=True)

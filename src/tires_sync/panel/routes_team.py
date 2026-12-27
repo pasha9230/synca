@@ -9,7 +9,7 @@ from urllib.parse import quote
 from flask import Response, abort, current_app, flash, jsonify, redirect, render_template, request
 
 from .. import team_chat as tc, users
-from .common import can, current_user, get_conn, login_required, once, own_point
+from .common import can, current_user, get_conn, login_required, once, own_point, role_names
 from .routes_orders import local_iso
 
 
@@ -93,7 +93,7 @@ def register(app) -> None:
                           journal=tc.journal(conn, row["id"], main) if manage else [])
         everyone = [p for p in tc.people(conn, main) if p["login"] != me]
         points = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM point")}
-        return render_template("team.html", chats=listed, opened=opened, people=everyone, points=points, roles_names=users.ROLES,
+        return render_template("team.html", chats=listed, opened=opened, people=everyone, points=points, roles_names=role_names(),
                                may_group=can("team", "edit") and tc.is_admin(conn, me, main), may_write=can("team", "edit"),
                                point=own_point() is not None, mute_hours=tc.MUTE_HOURS, forever=tc.FOREVER)
 

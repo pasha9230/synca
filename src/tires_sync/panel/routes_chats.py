@@ -9,7 +9,7 @@ from flask import abort, flash, g, jsonify, redirect, render_template, request, 
 
 from .. import ad_stats, catalog_archive, chat_deals as deals, chat_handover, chats, connections, order_engine as engine, order_manager as mgr, order_offers, order_points as points, order_wait, orders, store, trash
 from .. import chat_oth, order_autosend, order_notes, order_search, oth_sale, webmim_orders
-from . import service
+from . import chat_drafts, service
 from ..avito import AvitoClient
 from ..transport import urllib_transport
 from .common import author, can, chat_of_other_point, get_conn, login_required, own_logins, own_point, point_account, safe_path
@@ -403,7 +403,7 @@ def register(app) -> None:
         stages = orders.list_stages(conn, (deal.get("stage") or {}).get("pipeline_id") or orders.DEFAULT_PIPELINE) if deal else orders.list_stages(conn)
         if deal and own_point() is not None and deal["id"] in points.own_sales(conn, own_point()):     # its own sale: the four (and where it is)
             stages = [s for s in stages if s["code"] in points.POINT_STAGES or s["id"] == deal["stage_id"]]
-        return render_template(office_page(point_page("chats.html")), deal_note=order_notes.person_text(deal["comment"]) if deal else "", offer=offer, handoff=handoff, handed=handed, handed_all=handed_all, hreq=hreq, take=take, can_send=can_send, live_sig=chats.signature(conn, chat_row), reply_token=secrets.token_hex(12), image_token=secrets.token_hex(12), sends=order_autosend.office_sends(chats.pending_sends(conn, [current["id"]], local_iso()), own_point() is not None) if current else [], draft=session.get("draft_%d" % chat_row, "") if chat_row else "", rows=rows, total=total, wait_n=len(waiting), kept=kept, current=current, messages=messages, deal=deal, flt=flt, filters=FILTERS, acc=acc, filter_menus=filter_menus,
+        return render_template(office_page(point_page("chats.html")), deal_note=order_notes.person_text(deal["comment"]) if deal else "", offer=offer, handoff=handoff, handed=handed, handed_all=handed_all, hreq=hreq, take=take, can_send=can_send, live_sig=chats.signature(conn, chat_row), reply_token=secrets.token_hex(12), image_token=secrets.token_hex(12), sends=order_autosend.office_sends(chats.pending_sends(conn, [current["id"]], local_iso()), own_point() is not None) if current else [], **(chat_drafts.of_chat(chat_row) if chat_row else {"draft": "", "unsent": False}), rows=rows, total=total, wait_n=len(waiting), kept=kept, current=current, messages=messages, deal=deal, flt=flt, filters=FILTERS, acc=acc, filter_menus=filter_menus,
                                accounts=accounts, stages=stages, statuses=chats.STATUSES, q=q, answerers=answerers, answer_names=dict(answerers),
                                unsearch="/chats" + ("?" + urlencode([kv for kv in (("f", flt), ("acc", acc or every)) if kv[1]]) if (flt or acc or every) else ""), every=every,
                                query=("?" + urlencode([kv for kv in (("f", flt), ("acc", acc or every), ("q", q)) if kv[1]])) if (flt or acc or every or q) else "")
@@ -569,7 +569,7 @@ def register(app) -> None:
         plain = chats.CONTROL.sub("", text.replace("\r", "")).strip()           # what send_reply would send: a blank text is no message
 
         def keep_text():
-            session["draft_%d" % chat_row] = text[:2000]                       # the typed text is not lost when it was not sent
+            chat_drafts.keep(chat_row)                                         # the typed text is not lost when it was not sent
         if upload and upload.filename and not data:                           # a chosen photo that came empty: the text must not go without it
             flash("Файл фото пустой: ничего не отправлено. Выберите фото ещё раз.")
             if plain:
@@ -602,17 +602,17 @@ def register(app) -> None:
             return sent_back(chat)
         if not plain:
             flash("Фото отправлено клиенту.")
-            session.pop("draft_%d" % chat_row, None)                       # the field was sent empty: an old draft must not come back
+            chat_drafts.forget(chat_row)                       # the field was sent empty: an old draft must not come back
             _took(conn, chat_row)
             return sent_back(chat)
         try:
             chats.send_reply(conn, writer, chat_row, text, request.form.get("reply_token"), local_iso(), author())
             flash("Фото и ответ отправлены клиенту." if data else "Ответ отправлен клиенту.")
-            session.pop("draft_%d" % chat_row, None)
+            chat_drafts.forget(chat_row)
             _took(conn, chat_row)
         except chats.ChatSendUnknown as err:
             flash(("Фото отправлено клиенту. %s" % err) if data else str(err))
-            session.pop("draft_%d" % chat_row, None)                       # it may have gone: the text must not come back for a second press
+            chat_drafts.forget(chat_row)                       # it may have gone: the text must not come back for a second press
         except chats.ChatError as err:
             flash(("Фото отправлено клиенту, а текст не ушёл: %s Текст остался в поле." % err) if data else str(err))
             keep_text()

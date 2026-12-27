@@ -368,14 +368,14 @@ def test_after_an_unknown_outcome_the_text_does_not_come_back_into_the_form(tmp_
     page = client.get("/chats/%d" % tanya["id"]).get_data(as_text=True)
     assert "Неизвестно, ушло ли сообщение" in page
     form = re.search(r"<textarea[^>]*>(.*?)</textarea>", page, re.S)
-    assert form is not None and "Уникальный ответ клиенту" not in form.group(1)           # one press of «Отправить» could have sent it twice
+    assert form is not None and "Уникальный ответ клиенту" not in form.group(1) and "data-unsent" not in page           # one press of «Отправить» could have sent it twice
 
 
 def test_after_a_definite_refusal_the_typed_text_is_kept_for_a_retry(tmp_path):
     app, client, tok, conn, tanya = _sendable_page(tmp_path, (403, {"error": {"message": "forbidden"}}))
     post(client, "/chats/%d/send" % tanya["id"], tok, text="Ответ, который нужно сохранить", reply_token=_token(client, tanya))
-    form = re.search(r"<textarea[^>]*>(.*?)</textarea>", client.get("/chats/%d" % tanya["id"]).get_data(as_text=True), re.S)
-    assert form is not None and "Ответ, который нужно сохранить" in form.group(1)
+    page = client.get("/chats/%d" % tanya["id"]).get_data(as_text=True)
+    assert 'data-unsent="1"' in page                                                       # the browser puts its text back (app.js 13f, chat_drafts)
 
 
 def test_a_failed_record_after_a_delivered_message_is_neither_an_error_nor_a_second_send(tmp_path):
