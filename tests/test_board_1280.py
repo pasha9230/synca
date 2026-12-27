@@ -105,5 +105,7 @@ def test_the_board_scrolls_and_its_columns_keep_200px():
     css = (STATIC / "office2.css").read_text(encoding="utf-8")
     assert "body.o2 .o2-board .col{flex:1 0 200px;min-width:200px}" in css and "body.o2 .o2-board{overflow-x:auto" in css
     assert "body.o2 .o2-board .col{min-width:0" not in css and "body.o2 .o2-board{overflow:visible}" not in css       # squeezed to 100px before
+    head = re.search(r"body\.o2 \.o2-board \.col:not\(\.is-folded\) \.col-head\{(position:relative[^}]*)\}", css).group(1)
+    assert "background:var(--gray-50)" in head and "z-index:4" in head                                              # the cards go under a kept head, not through it
     js = (STATIC / "office2.js").read_text(encoding="utf-8")
     assert "--o2-head-y" in js and "o2-board-bar" in js and "scrollTo(" not in js and "scrollIntoView" not in js      # the page itself never moves

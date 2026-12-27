@@ -166,8 +166,8 @@
   var top = document.querySelector(".topbar");                                 // a tablet: it stays at the top of the window, the heads stand under it
   var heads = function () {
     var under = top && getComputedStyle(top).position === "sticky" ? Math.max(0, top.getBoundingClientRect().bottom) : 0;
-    var box = board.getBoundingClientRect(), y = wide.matches ? Math.min(Math.max(0, under - box.top), Math.max(0, box.height - 120)) : 0;
-    board.style.setProperty("--o2-head-y", y + "px");
+    var box = board.getBoundingClientRect(), y = wide.matches ? Math.min(Math.max(0, under - box.top - 1), Math.max(0, box.height - 120)) : 0;
+    board.style.setProperty("--o2-head-y", y + "px"); board.classList.toggle("is-stuck", y > 0);
   };
   // The board moves the bar and the bar moves the board. The scroll event of a written place comes a frame later: answered, it would pull the
   // other one back and brake a gesture, a smooth scroll and the scroll of a dragged card. So the place written is remembered and not answered.

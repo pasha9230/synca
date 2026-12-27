@@ -249,7 +249,8 @@ body.o2 .o2-model--short,body.o2 .o2-board-bar{display:none}
   body.o2 .o2-board.has-bar::-webkit-scrollbar{display:none}
   body.o2 .o2-board .col{flex:1 0 200px;min-width:200px}
   body.o2 .o2-board .col.is-folded{flex:0 0 48px;min-width:48px}
-  body.o2 .o2-board .col:not(.is-folded) .col-head{position:relative;z-index:4;transform:translateY(var(--o2-head-y,0px))}
+  body.o2 .o2-board .col:not(.is-folded) .col-head{position:relative;z-index:4;background:var(--gray-50);transform:translateY(var(--o2-head-y,0px))}
+  body.o2 .o2-board.is-stuck .col:not(.is-folded) .col-head{border-radius:0;border-bottom-color:var(--gray-300);box-shadow:0 4px 6px -4px rgba(16,24,40,.25)}      /* the cards go under it */
   body.o2 .o2-board .col.is-folded .col-head>*{transform:translateY(var(--o2-head-y,0px))}
   body.o2 .o2-board .col:not(.is-folded) .col-head{flex-wrap:wrap;gap:6px;padding-left:8px;padding-right:6px}
   body.o2 .o2-board .col:not(.is-folded) .col-head .col-name{flex:1 1 0;min-width:0}
