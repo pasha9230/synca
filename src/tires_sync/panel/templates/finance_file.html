@@ -27,7 +27,7 @@
 {% endif %}
 
 {% if rows and not opened %}
-<form method="post" action="/finance/file/calc" id="file-calc" data-file-calc>
+<form method="post" action="/finance/file/calc" id="file-calc" data-file-calc data-once>{{ once_field() }}
 <input type="hidden" name="csrf" value="{{ csrf_token() }}">
 <input type="hidden" name="rows" value="{{ rows_data }}">
 <input type="hidden" name="sheet" value="{{ sheet }}">

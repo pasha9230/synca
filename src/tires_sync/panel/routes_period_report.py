@@ -8,8 +8,8 @@ from urllib.parse import urlencode
 
 from flask import Response, abort, current_app, flash, redirect, render_template, request
 
-from .. import finance, finance_ledger, order_channel, period_report as pr
-from .common import SUMS_PAGES, author, get_conn, login_required
+from .. import finance, finance_ledger, form_once, order_channel, period_report as pr
+from .common import SUMS_PAGES, author, get_conn, login_required, once_answer
 from .routes_finance import _names, _who
 from .routes_orders import local_iso, local_now
 
@@ -142,6 +142,10 @@ def register(app) -> None:
         try:
             got = action(conn)
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            once_answer(err)
+            return redirect(_back(request.form))
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err))
@@ -177,7 +181,7 @@ def register(app) -> None:
         _who()
         form = request.form
         return _post(lambda conn: pr.settle(conn, form.get("period_id"), form.get("member"), form.get("amount"), form.get("day"), form.get("wallet"),
-                                            local_iso(), author()), "Выплата записана в журнал операций.")
+                                            local_iso(), author(), once=form_once.of(form)), "Выплата записана в журнал операций.")
 
     @app.route(PAGE + "/settle/<int:settle_id>/undo", methods=["POST"])
     @login_required
