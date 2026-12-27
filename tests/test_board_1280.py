@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from test_oth_seventh_day import ENTERED, started
+from test_vk_commands import _card, _stage, ready
 from test_office_orders_new_view import NOW, cheap_hashes, client_of, flag, html, w  # noqa: F401
-from tires_sync import b2b_referral, orders
+from tires_sync import b2b_referral, order_intercity, order_oth, orders, store
 from tires_sync.panel.routes_orders import short_tyre
 
 STATIC = Path(__file__).resolve().parents[1] / "src" / "tires_sync" / "panel" / "static"
@@ -56,6 +58,33 @@ def test_the_labels_are_signs_with_a_hint_and_words_for_a_screen_reader(w):  # n
     css = (STATIC / "office2.css").read_text(encoding="utf-8")
     hidden = re.search(r"body\.o2 \.o2-sign-text\{([^}]*)\}", css).group(1)
     assert "clip:" in hidden and "display:none" not in hidden and "visibility" not in hidden                        # out of sight, still read aloud
+
+
+LABEL = re.compile(r'<span class="(?:o2-sign-text|badge[^"]*)"[^>]*>([^<]+)</span>')
+
+
+def test_a_return_is_a_sign_while_asked_and_words_with_the_date_when_agreed_and_no_label_is_lost(tmp_path):
+    """The set of the labels of a card is the one of before the signs; only how two of them and «Согласование возврата» are drawn changed."""
+    app, client, tok, conn, pid, card = ready(tmp_path)
+    cid = _card(conn, pid, webmim="700200", code="at_point")
+    started(conn)
+    orders.move_card(conn, cid, _stage(conn, "oth"), ENTERED, "o", changes={"cancel_reason": "Клиент не пришёл"})
+    order_oth.ask_seventh_day(conn, "2026-10-26T12:30:00")
+    orders.add_note(conn, cid, "Позвонить после 18", ENTERED, "manager1")
+    orders.update_card(conn, cid, {"tags": b2b_referral.TAG + ", срочно"}, ENTERED, "o")
+    conn.execute("INSERT OR REPLACE INTO order_intercity (order_id, enabled, city) VALUES (?, 1, 'Псков')", (cid,))
+    store.set_state(conn, "ui_new.office", "all")
+    conn.commit()
+    assert order_intercity.is_on(conn, cid)
+    rest = {"В другой город", "срочно", b2b_referral.TAG, "Есть примечание"}
+    asked = tile(client.get("/orders").get_data(as_text=True), cid)
+    assert re.search(r'<span class="o2-sign o2-sign--warn" title="Согласование возврата"><svg .*?</svg><span class="o2-sign-text" data-return-label>Согласование возврата</span></span>', asked)
+    assert sorted(LABEL.findall(asked)) == sorted(rest | {"Согласование возврата"})                      # each once
+    order_oth.agree(conn, orders.get_card(conn, cid), orders.date.fromisoformat("2026-10-27"), "2026-10-27T10:00:00", "owner")
+    conn.commit()
+    agreed = tile(client.get("/orders").get_data(as_text=True), cid)
+    assert '<span class="badge badge--warn" data-return-label>Согласовано, отдать до 28.10</span>' in agreed and "o2-sign--warn" not in agreed
+    assert sorted(LABEL.findall(agreed)) == sorted(rest | {"Согласовано, отдать до 28.10"})
 
 
 def test_an_empty_stage_is_a_strip_that_opens_and_a_stage_with_orders_is_not(w):  # noqa: F811

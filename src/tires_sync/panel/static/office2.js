@@ -163,19 +163,30 @@
   bar.className = "o2-board-bar"; bar.setAttribute("aria-hidden", "true"); bar.tabIndex = -1;
   bar.appendChild(inner);
   board.parentNode.insertBefore(bar, board.nextSibling);
+  var top = document.querySelector(".topbar");                                 // a tablet: it stays at the top of the window, the heads stand under it
   var heads = function () {
-    var box = board.getBoundingClientRect(), y = wide.matches ? Math.min(Math.max(0, -box.top), Math.max(0, box.height - 120)) : 0;
+    var under = top && getComputedStyle(top).position === "sticky" ? Math.max(0, top.getBoundingClientRect().bottom) : 0;
+    var box = board.getBoundingClientRect(), y = wide.matches ? Math.min(Math.max(0, under - box.top), Math.max(0, box.height - 120)) : 0;
     board.style.setProperty("--o2-head-y", y + "px");
+  };
+  // The board moves the bar and the bar moves the board. The scroll event of a written place comes a frame later: answered, it would pull the
+  // other one back and brake a gesture, a smooth scroll and the scroll of a dragged card. So the place written is remembered and not answered.
+  var wrote = {board: null, bar: null};
+  var follow = function (from, to, name, other) {
+    if (wrote[name] !== null && Math.abs(from.scrollLeft - wrote[name]) < 1) return;
+    wrote[name] = null;
+    to.scrollLeft = from.scrollLeft;
+    wrote[other] = to.scrollLeft;
   };
   var fit = function () {
     var on = wide.matches && board.scrollWidth > board.clientWidth + 1;
     inner.style.width = board.scrollWidth + "px";
     bar.classList.toggle("is-on", on); board.classList.toggle("has-bar", on);
-    if (on) bar.scrollLeft = board.scrollLeft;
+    if (on) { bar.scrollLeft = board.scrollLeft; wrote.bar = bar.scrollLeft; }
     heads();
   };
-  board.addEventListener("scroll", function () { if (bar.scrollLeft !== board.scrollLeft) bar.scrollLeft = board.scrollLeft; });
-  bar.addEventListener("scroll", function () { if (bar.classList.contains("is-on") && board.scrollLeft !== bar.scrollLeft) board.scrollLeft = bar.scrollLeft; });
+  board.addEventListener("scroll", function () { if (bar.classList.contains("is-on")) follow(board, bar, "board", "bar"); });
+  bar.addEventListener("scroll", function () { if (bar.classList.contains("is-on")) follow(bar, board, "bar", "board"); });
   document.addEventListener("scroll", heads, {capture: true, passive: true});
   window.addEventListener("resize", fit);
   window.addEventListener("load", fit);
