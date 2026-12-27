@@ -126,6 +126,7 @@ def test_a_renamed_item_is_found_by_its_former_name(app, old, href):
 
 def test_the_title_of_a_renamed_page_is_its_name_in_the_menu(app):
     client = owner(app)
+    client.get("/orders")                                                 # the stages of the funnel are made on the first page of the orders
     for href, name in (("/oth", "Заказы на ОТХ"), ("/orders/bulk", "Закрыть заказы разом"), ("/deleted", "Удалённые заказы")):
         html = client.get(href).get_data(as_text=True)
         assert re.search(r'class="sb-link is-active" href="%s">.*?</svg>%s' % (href, name), sidebar(html), re.S), href
