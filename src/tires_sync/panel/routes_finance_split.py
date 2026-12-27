@@ -177,7 +177,7 @@ def register(app) -> None:
                 if not found["ready"]:
                     flash("Период не закрыт: не все шаги выполнены. " + " ".join(s["text"] for s in found["steps"] if not s["ok"]))
                     return redirect(back)
-                period_id = fs.close_period(conn, found["start"], found["end"], local_iso(), author())
+                period_id = fs.close_period(conn, found["start"], found["end"], local_iso(), author(), counted=found["result"])
             conn.commit()
         except finance.FinanceError as err:
             conn.rollback()

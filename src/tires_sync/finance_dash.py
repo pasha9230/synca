@@ -670,8 +670,9 @@ def _brands_word(n: int) -> str:
 def _point_fees(conn, start: str, end: str, point: str = "", f: Optional[dict] = None, shift: Optional[Dict[str, float]] = None) -> Tuple[float, int]:
     """What the points are owed for the days by the rule of their income (order_report.build) and the tyres of that report (the report of
     `facts` again when it is of the same days and no point is chosen). The days of a closed period — as they were closed, what was accrued
-    since — on the day of its correction (finance_split.points_shift, `shift`: counted already): the same sum as «Начислено точкам». One
-    point: by the ledger of today, the saved count knows no points."""
+    since — on the day of its correction (finance_split.points_shift, `shift`: counted already); all the days closed — the very sum of
+    their closed count. Open days may differ from «Начислено точкам»: an order sold in parts in two periods is shared here by the tyres of
+    each, the ledger keeps it whole on the day of its first sale. One point: by the ledger of today, the saved count knows no points."""
     from . import order_report
     point = point if point and point != NONE else ""
     if f is not None and not point and f.get("span") == (start, end):
@@ -680,6 +681,9 @@ def _point_fees(conn, start: str, end: str, point: str = "", f: Optional[dict] =
         report = order_report.build(conn, start, end, point=point)
     if point:
         return report["total"]["fee"], report["total"]["pieces"]
+    closed = finance_split.points_as_closed(conn, start, end)
+    if closed is not None:
+        return closed, report["total"]["pieces"]
     shift = finance_split.points_shift(conn, start, end) if shift is None else shift
     return round(report["total"]["fee"] + sum(v for day, v in shift.items() if start <= day <= end), 2), report["total"]["pieces"]
 

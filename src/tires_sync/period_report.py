@@ -477,13 +477,19 @@ def build(conn, kind: str, start: str, end: str) -> dict:
     if not fee_by:
         from . import order_report
         fee_by = {l["point"]: l["fee"] for l in order_report.build(conn, start, end)["fees"]["lines"]}
-    names = list(dict.fromkeys([l["name"] for l in point_rows] + sorted(pay)))
+    # a point with an accrual and no sale (a bonus, a correction) has its row too: the rows add up to the total
+    names = list(dict.fromkeys([l["name"] for l in point_rows] + sorted(pay) + sorted(n for n, v in fee_by.items() if abs(v) >= 0.005)))
     by_name = {l["name"]: l for l in point_rows}
     points = []
     for name in names:
         l = by_name.get(name, {"pieces": 0, "revenue": 0.0, "profit": 0.0, "refused": 0, "cancelled": 0, "refuse_pct": None})
         points.append({"name": name, "sold": l["pieces"], "revenue": l["revenue"], "refused": l["refused"], "cancelled": l["cancelled"],
                        "refuse_pct": l["refuse_pct"], "pay": pay.get(name, 0), "fee": round(fee_by.get(name, 0.0), 2)})
+    apart = finance_split.points_apart(conn, start, end, shift)
+    # an order sold in parts in two periods: its rows are shared by the tyres, the closed count has it whole on the day of its first sale
+    rest = round(now["point_fees"] - sum(p["fee"] for p in points) + ((apart["since"] - apart["late"]) if apart else 0.0), 2)
+    if abs(rest) < 0.01 or finance_split.points_as_closed(conn, start, end) is None:
+        rest = 0.0
     signals = finance_dash.signals(conn, f, start, end, avito_now, avito_old, finance_dash.signal_settings(conn), finance_dash.feed_sizes(conn))
     found = issues(conn, start, end, f, split)
     data_rows = [{"day": r["day"], "account": r["account"], "point": r["point"], "brand": r["brand"], "model": r["model"], "size": r["size"],
@@ -495,7 +501,8 @@ def build(conn, kind: str, start: str, end: str) -> dict:
     brands = finance_dash.group(sales, "brand", finance_dash.TOP)
     return {"kind": kind, "start": start, "end": end, "days": finance_dash.days_of(start, end), "prev_start": p_start, "prev_end": p_end,
             "avg_start": a_start, "avg_end": a_end, "now": now, "cards": cards, "lines": lines, "split": split, "split_error": split_error,
-            "points": points, "points_apart": finance_split.points_apart(conn, start, end, shift), "points_expense": split["by_kind"]["points"] if split else None, "signals": signals, "issues": found,
+            "points": points, "points_apart": apart, "points_rest": rest,
+            "points_expense": split["by_kind"]["points"] if split else None, "signals": signals, "issues": found,
             "models": finance_dash.group(sales, "model", finance_dash.TOP), "sizes": finance_dash.group([r for r in sales if r["size"] != finance_dash.NONE], "size", finance_dash.TOP),
             "brands": brands, "accounts": finance_dash.account_lines(f, start, end, {}, avito_now), "imported": f["imported"],
             "data": data_rows, "terms": terms, "terms_accounts": terms_accounts}
@@ -756,7 +763,8 @@ def close(conn, kind: str, start, end, now: str, author: str) -> int:
     if left:
         raise ReportError("Нельзя закрыть: в «Требует решения» осталось %d пунктов. Разберите их и отметьте «Решено»." % len(left))
     found, pieces = coverage(conn, start, end, by_month=kind == "week")
-    made = [finance_split.close_period(conn, a, b, now, author) for a, b in pieces]
+    made = [finance_split.close_period(conn, a, b, now, author, counted=report["split"] if (a, b) == (start, end) else None)
+            for a, b in pieces]
     covered = sorted([p["id"] for p in found] + made, key=lambda pid: finance_split.get_period(conn, pid)["start"])
     results = [finance_split.get_period(conn, pid)["result"] for pid in covered]
     report["split"] = merged(results, start, end)
@@ -962,11 +970,14 @@ def act_xlsx(report: dict, closed: Optional[dict] = None) -> bytes:
         c.font = bold
     pt.cell(pt.max_row, 6).number_format = "0.0%"
     pt.cell(pt.max_row, 7).number_format = money
-    if report.get("points_apart"):
-        apart = report["points_apart"]
+    if report.get("points_apart") or report.get("points_rest"):
+        apart = report.get("points_apart") or {"since": 0.0, "late": 0.0}
         for name, value in (("Начислено после закрытия — в закрытый расчёт не вошло, ₽", -apart["since"]),
                             ("Учтено корректировками этих дней, ₽", apart["late"]),
-                            ("Начислено точкам в расчёте, ₽", report["now"]["point_fees"])):
+                            ("Заказы, проданные частями в двух периодах: начисление — в день первой продажи, ₽", report.get("points_rest")),
+                            ("Итого точкам с учётом закрытия, ₽", report["now"]["point_fees"])):
+            if not value and not name.startswith("Итого"):
+                continue
             pt.append([name] + [None] * 5 + [value])
             pt.cell(pt.max_row, 7).number_format = money
     if report.get("points_expense") is not None:
@@ -1041,5 +1052,6 @@ def cards(report: dict) -> dict:
             "expenses": expenses, "points": points, "avito": avito, "other": round(max(0.0, expenses - points - avito), 2),
             "lines": report["lines"], "lines_max": max([abs(l["revenue"]) for l in report["lines"]] + [1.0]),
             "by_day": report["kind"] == "week", "best": best, "models": report["models"][:5], "brands": report["brands"][:5],
-            "sizes": report["sizes"][:5], "points_rows": [p for p in report["points"] if p["name"] != finance_dash.NONE],
+            "sizes": report["sizes"][:5], "points_rows": [p for p in report["points"] if p["name"] != finance_dash.NONE
+                                                               and (p["pay"] or p["sold"] or p["refused"] or p["cancelled"])],
             "accounts": accounts, "people": people, "total_tyres": total_tyres}

@@ -691,6 +691,7 @@ def delete_advance(conn, row_id, now: str, author: str) -> None:
     old = _advance(conn, row_id)
     finance.check_open(conn, old["day"])
     conn.execute("UPDATE finance_advance SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
+    finance.check_open(conn, old["day"])                    # again, the write lock is ours now: closed while this write waited — refused
     _event(conn, now, author, "advance", row_id, "delete", "Выдано на расходы — удалено: " + _advance_text(conn, old))
 
 
@@ -911,10 +912,20 @@ def points_shift(conn, start: str, end: str) -> Dict[str, float]:
     return {day: v for day, v in out.items() if abs(v) >= CENT}
 
 
+def points_as_closed(conn, start: str, end: str) -> Optional[float]:
+    """«Начислено точкам» of days that all lie in closed periods: what these were closed with, and the corrections of the days. None: a day
+    is open, or its period was closed before the accrual was counted."""
+    shown = points_shown(conn, start, end)
+    if len(shown["saved"]) != (date.fromisoformat(end) - date.fromisoformat(start)).days + 1:
+        return None
+    return round(sum(shown["saved"].values()) + sum(shown["late"].values()), 2)
+
+
 def points_apart(conn, start: str, end: str, shift: Optional[Dict[str, float]] = None) -> Optional[dict]:
     """The line «доначислено после закрытия» under a table by the points (the saved count knows no points, so the table keeps the ledger of
     today): {"since": accrued since the closing for the closed days of start..end, "late": the corrections of these days, "periods":
-    [{"start", "end", "counted": [{"day", "amount"}], "left": not counted yet}]}. None: the table and «Начислено точкам» agree."""
+    [{"start", "end", "counted": [{"day", "amount"}], "left": not counted yet}]}. None: nothing
+    was accrued since a closing and no correction lies on these days."""
     shift = points_shift(conn, start, end) if shift is None else {d: v for d, v in shift.items() if start <= d <= end}
     if not shift:
         return None
@@ -1534,15 +1545,15 @@ def get_period(conn, period_id: int) -> Optional[dict]:
 
 
 @finance.locked
-def close_period(conn, start, end, now: str, author: str) -> int:
+def close_period(conn, start, end, now: str, author: str, counted: Optional[dict] = None) -> int:
     """Counts the open days start..end and saves the count, both under one write lock: a correction of these days written or undone
-    meanwhile (and an import undone) waits — it is in the count or it is refused, never saved in the count and gone after. The caller
-    commits."""
+    meanwhile (and an import undone) waits — it is in the count or it is refused, never saved in the count and gone after. `counted`:
+    compute of these very days made by the caller under the same lock already (not counted twice). The caller commits."""
     start, end = check_period(start, end)
     for p in periods(conn):
         if p["start"] <= end and p["end"] >= start:
             raise SplitError("Период пересекается с закрытым %s–%s." % (_ru_day(p["start"]), _ru_day(p["end"])))
-    result = compute(conn, start, end)
+    result = dict(counted) if counted else compute(conn, start, end)
     if result["problems"]:
         raise SplitError("Нельзя закрыть: " + " ".join(result["problems"]))
     if not result["members"]:

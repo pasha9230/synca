@@ -276,6 +276,7 @@ def delete_expense(conn, row_id, now: str, author: str) -> None:
     old = _expense(conn, row_id)
     check_open(conn, old["day"])
     conn.execute("UPDATE finance_expense SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
+    check_open(conn, old["day"])                    # again, the write lock is ours now: closed while this write waited — refused
     _event(conn, now, author, "expense", row_id, "delete", "Расход удалён: " + _expense_text(old, conn))
 
 
@@ -465,6 +466,7 @@ def delete_receipt(conn, row_id, now: str, author: str, names) -> None:
     old = _receipt(conn, row_id)
     check_open(conn, old["day"])
     conn.execute("UPDATE finance_card_receipt SET deleted_at = ?, deleted_by = ? WHERE id = ?", (now, author, row_id))
+    check_open(conn, old["day"])                    # again, the write lock is ours now: closed while this write waited — refused
     if old["order_id"]:
         from . import money_refund                       # «Вернули клиенту» (2026-12-16): never less on the card than given back
         money_refund.check_covered(conn, old["order_id"], old["receiver"])
