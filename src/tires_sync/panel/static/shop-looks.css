@@ -12,8 +12,8 @@
 /* «Классик»: only for its sample (the body never has data-look="classic") — the values of shop.css */
 [data-look="classic"]{
   --cl-primary:#1677ff;--cl-text:#1F1F1F;--cl-text-2:#434343;--cl-fill:rgba(0,0,0,.05);--cl-text-3:#595959;--cl-border-2:#f0f0f0;
-  --look-page:#f5f5f5;--look-surface:#fff;--look-top:#fff;--look-side:#fff;--look-card-border:#f0f0f0;--look-card-radius:12px;--look-card-shadow:none;
-  --look-btn-radius:6px;--look-buy:#1677ff;--look-buy-text:#fff;--look-active:#F3F4F6;--look-active-text:#4338CA}
+  --look-page:#f5f5f5;--look-surface:#FFFFFF;--look-top:#FFFFFF;--look-side:#FFFFFF;--look-card-border:#f0f0f0;--look-card-radius:12px;--look-card-shadow:none;
+  --look-btn-radius:6px;--look-buy:#1677ff;--look-buy-text:#FFFFFF;--look-active:#F3F4F6;--look-active-text:#4338CA}
 
 /* «Эйр»: air and calm — a soft grey page, light cards with no frame, big titles, the header and the menu half-transparent */
 body.shop[data-look="air"],body.shop[data-look="air"] .shop-cat,[data-look="air"]{
@@ -23,7 +23,7 @@ body.shop[data-look="air"],body.shop[data-look="air"] .shop-cat,[data-look="air"
   --r-md:12px;--r-lg:16px;--ring:0 0 0 2px #fff,0 0 0 4px #0062C4;
   --look-page:#F0F0F3;--look-surface:#FFFFFF;--look-top:rgba(255,255,255,.78);--look-side:rgba(255,255,255,.62);--look-card-border:transparent;
   --look-card-radius:20px;--look-card-shadow:0 1px 2px rgba(0,0,0,.03),0 8px 24px rgba(0,0,0,.05);--look-btn-radius:999px;
-  --look-buy:#0062C4;--look-buy-text:#fff;--look-active:#FFFFFF;--look-active-text:#0062C4;--look-h1:30px}
+  --look-buy:#0062C4;--look-buy-text:#FFFFFF;--look-active:#FFFFFF;--look-active-text:#0062C4;--look-h1:30px}
 
 /* «Нео»: coloured surfaces, big chips of the filters, the current section filled, a clear press */
 body.shop[data-look="neo"],body.shop[data-look="neo"] .shop-cat,[data-look="neo"]{
@@ -32,7 +32,7 @@ body.shop[data-look="neo"],body.shop[data-look="neo"] .shop-cat,[data-look="neo"
   --primary-50:#E3E7FF;--primary-600:#3A4DD9;--primary-700:#2A3AB8;--gray-50:#EEF0FA;--gray-100:#E6E9F7;--gray-200:#DADEF0;--gray-700:#2E3145;--gray-900:#1A1B25;
   --r-md:16px;--r-lg:20px;--ring:0 0 0 2px #fff,0 0 0 4px #3A4DD9;
   --look-page:#F4F5FB;--look-surface:#FFFFFF;--look-top:#E9ECFB;--look-side:#EEF0FB;--look-card-border:#DFE2F3;--look-card-radius:24px;
-  --look-card-shadow:none;--look-btn-radius:22px;--look-buy:#3A4DD9;--look-buy-text:#fff;--look-active:#3A4DD9;--look-active-text:#fff;--look-h1:24px}
+  --look-card-shadow:none;--look-btn-radius:22px;--look-buy:#3A4DD9;--look-buy-text:#FFFFFF;--look-active:#3A4DD9;--look-active-text:#FFFFFF;--look-h1:24px}
 
 /* «Маркет»: a shop window — the tiles with a big photo first, the price large, a bright buy button */
 body.shop[data-look="market"],body.shop[data-look="market"] .shop-cat,[data-look="market"]{
@@ -41,7 +41,7 @@ body.shop[data-look="market"],body.shop[data-look="market"] .shop-cat,[data-look
   --primary-50:#E6EEFD;--primary-600:#0050E0;--primary-700:#003FB3;--gray-50:#F0F1F4;--gray-700:#2B2E36;--gray-900:#15171C;
   --r-md:10px;--r-lg:14px;--ring:0 0 0 2px #fff,0 0 0 4px #0050E0;
   --look-page:#F0F1F4;--look-surface:#FFFFFF;--look-top:#FFFFFF;--look-side:#FFFFFF;--look-card-border:transparent;--look-card-radius:16px;
-  --look-card-shadow:0 1px 3px rgba(21,23,28,.07);--look-btn-radius:12px;--look-buy:#D63F0B;--look-buy-text:#fff;--look-active:#E6EEFD;
+  --look-card-shadow:0 1px 3px rgba(21,23,28,.07);--look-btn-radius:12px;--look-buy:#D63F0B;--look-buy-text:#FFFFFF;--look-active:#E6EEFD;
   --look-active-text:#003FB3;--look-h1:24px}
 
 /* «Графит»: a real dark theme — dark surfaces, light text, a light accent with dark text on it */
@@ -79,8 +79,10 @@ body.shop[data-look] .shop-results>.table-wrap,body.shop[data-look] .shop-result
 body.shop[data-look] .table th{background:var(--look-surface)}
 body.shop[data-look] .shop-table,body.shop[data-look] .shop-qty,body.shop[data-look] .shop-seg a.is-active,body.shop[data-look] .shop2-sort a.is-active,
 body.shop[data-look] .shop2-seg input:checked+span,body.shop[data-look] .shop2-sortd-list,body.shop[data-look] .shop-fview button,
-body.shop[data-look] .shop-ms-box,body.shop[data-look] .shop-fchip:not(.is-on),body.shop[data-look] .shop2-ph,body.shop[data-look] .shop-sheet-x,body.shop[data-look] .shop .shop-tile>.shop-tick{background:var(--look-surface)}
-body.shop[data-look] .shop2-view{background:var(--look-surface)}
+body.shop[data-look] .shop-ms-box,body.shop[data-look] .shop-fchip:not(.is-on),body.shop[data-look] .shop2-ph,body.shop[data-look] .shop-sheet-x,body.shop[data-look] .shop-tile>.shop-tick,
+body.shop[data-look] .shop-cols-list,body.shop[data-look] .shop-cab-nav a{background:var(--look-surface)}
+body.shop[data-look] .shop2-view,body.shop[data-look] .shop2-sheet-in,body.shop[data-look] .shop2-orders-table tr,body.shop[data-look] .shop2-table tr,
+body.shop[data-look] .shop2-way #way-point:checked~.shop2-way-seg label[for=way-point],body.shop[data-look] .shop2-way #way-delivery:checked~.shop2-way-seg label[for=way-delivery]{background:var(--look-surface)}
 body.shop[data-look] .btn{border-radius:var(--look-btn-radius)}
 body.shop[data-look] .shop-h1{font-size:var(--look-h1)}
 body.shop[data-look] .shop-buy .shop-buy-btn:not(.is-in){background:var(--look-buy);border-color:var(--look-buy);color:var(--look-buy-text)}
@@ -93,7 +95,7 @@ body.shop[data-look] .shop-count{background:var(--cl-primary);color:var(--look-b
   body.shop[data-look] .shop-nav .shop-link.is-active svg{color:var(--cl-primary)}
   body.shop[data-look] .shop:has(.shop-results):has(.mg-dock)::after,body.shop[data-look]:has(.shop-results):has(.mg-dock)::after{background:var(--look-surface)}
   /* every press target ≥ 44 px in the new styles (the cart's «Изменить» / «Убрать», «Выйти» of the header) */
-  body.shop[data-look] .btn--sm,body.shop[data-look] .shop-top .icon-btn{min-height:44px;min-width:44px}
+  body.shop[data-look] .btn,body.shop[data-look] .shop-top .icon-btn{min-height:44px;min-width:44px}
 }
 
 /* ---- «Эйр»: more air, big titles, frosted header and menu ---- */
@@ -151,6 +153,9 @@ body.shop[data-look="graphite"] .shop-st-orange{color:#F0A35E;background:#2E1E0E
 body.shop[data-look="graphite"] .shop-st-green{color:#6FDD8B;background:#0F2A1A;border-color:#1F5F36}
 body.shop[data-look="graphite"] .shop-st-red{color:#FF8A80;background:#2D1214;border-color:#6E2A2A}
 body.shop[data-look="graphite"] .shop-cancel{border-color:#6E2A2A;background:#2D1214}
+body.shop[data-look="graphite"] .shop-calc-ok{background:#0F2A1A;border-color:#1F5F36}
+body.shop[data-look="graphite"] .shop-calc-acceptable{background:#2B2210;border-color:#6B5217}
+body.shop[data-look="graphite"] .shop-calc-bad{background:#2D1214;border-color:#6E2A2A}
 body.shop[data-look="graphite"] .shop2-tag--winter{color:#79C0FF;background:#0E2333;border-color:#1D4A6B}
 body.shop[data-look="graphite"] .shop2-tag--summer{color:#F2C063;background:#2B2210;border-color:#6B5217}
 body.shop[data-look="graphite"] .shop-ico--sun{color:#F2C063}
@@ -159,8 +164,13 @@ body.shop[data-look="graphite"] .shop2-on-chip,body.shop[data-look="graphite"] .
 body.shop[data-look="graphite"] .shop-filter-option:has(input:checked){background:#102338}
 body.shop[data-look="graphite"] .shop2-done-ic{background:#0F2A1A;color:#6FDD8B}
 body.shop[data-look="graphite"] .shop2-ready{color:#6FDD8B}
+body.shop[data-look] .shop-money dt{color:var(--cl-text-3)}
+body.shop[data-look="graphite"] .shop-steps li::before{background:#171B21}
+body.shop[data-look="graphite"] .shop-steps li.is-done::before{background:#102338}
+body.shop[data-look="graphite"] .shop-steps li.is-cur::before{background:#6CB4FF}
+body.shop[data-look="graphite"] .shop-steps li.is-err::before{background:#FF8A80}
 body.shop[data-look="graphite"] .shop .shop-share-bar,body.shop[data-look="graphite"] .shop-buyer .shop-buyer-ph{background:#171B21}
-body.shop[data-look="graphite"] .shop-tile-ph,body.shop[data-look="graphite"] .shop2-ph,body.shop[data-look="graphite"] .thumb{background:#E6EDF3}
+body.shop[data-look="graphite"] .shop-tile-ph,body.shop[data-look="graphite"] .shop2-ph,body.shop[data-look="graphite"] .shop2-sheet-ph,body.shop[data-look="graphite"] .thumb{background:#E6EDF3}
 body.shop[data-look="graphite"] .select{background-color:#171B21;color-scheme:dark}
 body.shop[data-look="graphite"] .input,body.shop[data-look="graphite"] .textarea{color:#E6EDF3}
 body.shop[data-look="graphite"] a:not(.btn):not(.shop-link):not(.shop-cartbar):not(.shop-logo):not(.mg-dock){color:var(--cl-primary)}
