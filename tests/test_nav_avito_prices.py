@@ -46,7 +46,7 @@ def as_role(app, login_name, role):
 
 def goods_menu(html):
     side = html[html.index('<aside class="sidebar"'):html.index("</aside>")]
-    m = re.search(r'<nav class="sb-group" data-sec="goods".*?</nav>', side, re.S)
+    m = re.search(r'<nav class="sb-group(?: is-closed)?" data-sec="goods".*?</nav>', side, re.S)
     return m.group(0) if m else ""
 
 

@@ -30,7 +30,7 @@
   body.ofc .app.is-collapsed .sidebar .sb-count{position:static;font-size:var(--fs-xs)}
   body.ofc .app.is-collapsed .sb-group[data-sec]{padding:1px 0;border-top:0}
   html.nav-js body.ofc .app.is-collapsed .sb-group.is-closed .sb-items{display:none!important}
-  body.ofc .app.is-collapsed .sb-link:not(.sb-gear){font-size:var(--fs-lg);justify-content:flex-start;padding:9px var(--s-3)}
+  body.ofc .app.is-collapsed .sb-link:not(.sb-gear){font-size:var(--fs-lg);gap:var(--s-3);justify-content:flex-start;padding:9px var(--s-3)}
   body.ofc .sb-link.sb-gear,body.ofc .app.is-collapsed .sb-link.sb-gear{width:44px;height:44px;padding:0}
   body.ofc .sb-fold,body.ofc .sb-all{min-height:44px}
   body.ofc .sb-toggle{display:none}

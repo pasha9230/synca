@@ -68,20 +68,38 @@ def sections() -> Dict[str, int]:
         section = nav_catalog.IN_MENU.get(key)
         if section:
             out[section] = out.get(section, 0) + n
-    if counts():
-        try:
-            if nav_catalog.visible(nav_catalog.BY_KEY["tasks"]):
-                from . import tasks_counter
-                due = tasks_counter(get_conn(), session["user"], current_app.config["AUTHOR"], False, current_user()["as_point"])
-                if due["late"]:                                  # the item is red only then (base.html nav_count)
-                    out["team"] = out.get("team", 0) + int(due["count"] or 0)
-        except Exception:                                        # noqa: BLE001 - a counter is never worth the page
-            log.exception("a hot counter of the menu failed: tasks")
+    due = live().get("tasks")
+    if due and due["red"]:                                       # the item is red only then (base.html nav_count)
+        out["team"] = out.get("team", 0) + due["n"]
     return out
 
 
+def _live() -> Dict[str, dict]:
+    if own_point() is not None or current_user()["role"] in ("point", "client", "driver"):
+        return {}
+    from . import _chat_wait, tasks_counter
+
+    def due() -> dict:
+        got = tasks_counter(get_conn(), session["user"], current_app.config["AUTHOR"], False, current_user()["as_point"])
+        return {"n": int(got["count"] or 0), "red": bool(got["late"])}
+    out = {}
+    for key, count in (("chats", lambda: {"n": int(_chat_wait(get_conn()) or 0), "red": False}), ("tasks", due)):
+        try:
+            if nav_catalog.visible(nav_catalog.BY_KEY[key]):
+                out[key] = count()
+        except Exception:                                        # noqa: BLE001 - a counter is never worth the page
+            log.exception("a counter of the menu failed: %s", key)
+    return out
+
+
+def live() -> Dict[str, dict]:
+    """{key of an item: {n, red}} of the numbers that are not «new» but are kept fresh too (2026-12-27): the Avito chats without an answer
+    (grey) and the person's tasks late or due today (red when some are late) — the item and its section's title show the same."""
+    return once("nav_live", _live)
+
+
 def register(app) -> None:
-    app.jinja_env.globals.update(nav_hot=counts, nav_hot_sec=sections, LIVE_HOT=LIVE_HOT)
+    app.jinja_env.globals.update(nav_hot=counts, nav_hot_sec=sections, LIVE_HOT=LIVE_HOT, nav_live=live)
 
 
 def _short(text, size: int = 100) -> str:

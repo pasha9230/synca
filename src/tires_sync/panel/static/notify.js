@@ -143,8 +143,18 @@
     });
     Object.keys(data.hot_sec || {}).forEach(function (sec) {
       var fold = document.querySelector(".sb-group[data-sec='" + sec + "'] .sb-fold");
-      if (fold) badge(fold, "sec-" + sec, Number(data.hot_sec[sec]) || 0, "sb-count sb-count--red sb-sec-count", fold.querySelector(".sb-chev"));
+      if (fold) badge(fold, "sec-" + sec, Number(data.hot_sec[sec]) || 0, "sb-count sb-count--red sb-sec-count", fold.querySelector(".sb-sec-wait") || fold.querySelector(".sb-chev"));
     });
+    var live = data.live || {};                           // nav_hot.live: the chats without an answer, the tasks — the item and its section alike
+    document.querySelectorAll("[data-live-link]").forEach(function (holder) {
+      var key = holder.getAttribute("data-live-link"), now = live[key];
+      if (!now) return;
+      badge(holder, "live-" + key, now.n, "sb-count", holder.querySelector(".sb-count"));
+      var mark = holder.querySelector("[data-hot='live-" + key + "']");
+      if (mark) mark.classList.toggle("sb-count--red", now.red);
+    });
+    var sales = live.chats && document.querySelector(".sb-group[data-sec='sales'] .sb-fold");
+    if (sales) badge(sales, "wait-sales", live.chats.n, "sb-count sb-sec-count sb-sec-wait", sales.querySelector(".sb-chev"));
     document.title = (total ? "(" + total + ") " : "") + TITLE;
     soundHint(data.sound !== false && (Number(data.hot.handovers) || 0) + (Number(data.hot.b2b_referrals) || 0) > 0);   // only what rings
   }

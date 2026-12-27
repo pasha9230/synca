@@ -130,7 +130,9 @@ svg.sb-chev{width:14px;height:14px;margin-right:var(--s-3);color:var(--gray-400)
 .sb-fold[aria-expanded="false"] .sb-chev{transform:none}
 .sb-items{display:flex;flex-direction:column;gap:2px}
 /* folded by the server, but only where navfold.js runs (.nav-js on <html>): without the script the whole menu is seen */
-.nav-js .sb-group.is-closed .sb-items{display:none}
+.nav-js .sb-group.is-closed .sb-items{display:none}.nav-js .sb-group.is-closed .sb-chev{transform:none}
+/* a point's own section (data-open): open by itself, folded before paint when the person folded it */
+.navc-sales .sb-group[data-open]:not([data-current]) .sb-items{display:none}.navc-sales .sb-group[data-open]:not([data-current]) .sb-chev{transform:none}
 /* what the person opened on this device: shown before paint by navfold.js (nav_catalog.SECTIONS, 2026-12-27) */
 .navo-sales .sb-group[data-sec="sales"] .sb-items,.navo-orders .sb-group[data-sec="orders"] .sb-items,.navo-goods .sb-group[data-sec="goods"] .sb-items,.navo-stock .sb-group[data-sec="stock"] .sb-items,.navo-money .sb-group[data-sec="money"] .sb-items,.navo-team .sb-group[data-sec="team"] .sb-items{display:flex}
 .navo-sales .sb-group[data-sec="sales"] .sb-chev,.navo-orders .sb-group[data-sec="orders"] .sb-chev,.navo-goods .sb-group[data-sec="goods"] .sb-chev,.navo-stock .sb-group[data-sec="stock"] .sb-chev,.navo-money .sb-group[data-sec="money"] .sb-chev,.navo-team .sb-group[data-sec="team"] .sb-chev{transform:rotate(90deg)}
@@ -490,7 +492,7 @@ body.hide-sp .col-sp{display:none}
 .app.is-collapsed .sb-all{display:none}.app.is-collapsed .sb-head{order:1;justify-content:center}.app.is-collapsed .sb-gear{width:100%}
 .ofc .app.is-collapsed .sb-group[data-sec]{padding:var(--s-3) 0;border-top:1px solid var(--gray-100)}
 .app.is-collapsed .sb-items{display:flex!important}/* только иконки: все разделы видны */
-.app.is-collapsed .sb-link{font-size:0;justify-content:center;padding:10px 0;position:relative}
+.app.is-collapsed .sb-link{font-size:0;gap:0;justify-content:center;padding:10px 0;position:relative}
 .app.is-collapsed .sb-link svg{flex:none}
 .app.is-collapsed .sb-count{position:absolute;top:4px;right:6px;font-size:12px;padding:0 5px;line-height:16px}
 .app.is-collapsed .sb-foot{font-size:0;justify-content:center;flex-direction:column;gap:var(--s-3);padding:var(--s-3) 0}
