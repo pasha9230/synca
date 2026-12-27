@@ -34,10 +34,10 @@ def app(tmp_path):
 
 
 def state(html):
-    """{section: open} as the server draws it; the class and aria-expanded say the same."""
+    """{section: open} as the server draws it. aria-expanded is «true» everywhere: without the script all is seen, navfold.js sets it."""
     out = {}
     for m in re.finditer(r'<nav class="sb-group( is-closed)?" data-sec="(\w+)"[^>]*>.*?aria-expanded="(\w+)"', sidebar(html), re.S):
-        assert (m.group(1) is None) == (m.group(3) == "true"), m.group(2)
+        assert m.group(3) == "true", m.group(2)
         out[m.group(2)] = m.group(1) is None
     return out
 
@@ -72,8 +72,40 @@ def test_late_tasks_are_seen_on_the_folded_section_and_not_in_the_new_of_the_tab
     assert re.search(r'<span data-hot="sec-team"[^>]*>8</span>', sidebar(client.get("/orders").get_data(as_text=True)))
     feed = client.get("/tasks/feed").get_json()
     assert feed["hot_sec"]["team"] == 8 and "tasks" not in feed["hot"]          # the refresh of notify.js keeps the same number
+    assert feed["live"]["tasks"] == {"n": 8, "red": True}                      # … and gives it to the item too
     monkeypatch.setattr(tasks, "counter", lambda *a, **k: {"count": 5, "late": 0})
     assert 'data-hot="sec-team"' not in sidebar(client.get("/orders").get_data(as_text=True))      # due today only: not red, as its item
+
+
+def test_a_point_a_driver_and_a_client_have_the_links_they_had(app):
+    from tires_sync import order_points as points
+    conn = store.connect(app.config["DB_PATH"])
+    pid = points.save_point(conn, {"name": "Альфа", "channel": ""})
+    conn.close()
+    side = {"point": "/alerts /calendar /calls /chats /my-point /my-point/handed /my-point/notices /tasks /whats-new".split(),
+            "driver": ["/driver", "/whats-new"]}
+    for role, links in side.items():
+        html = as_role(app, "u" + role, role, point_id=pid if role == "point" else None).get("/account/password").get_data(as_text=True)
+        assert sorted(re.findall(r'<a class="sb-link[^"]*" href="([^"]+)"', sidebar(html))) == links, role
+    html = as_role(app, "uclient", "client").get("/shop").get_data(as_text=True)
+    assert '<aside class="sidebar"' not in html
+    nav = re.search(r'<nav class="shop-nav".*?</nav>', html, re.S).group(0)
+    assert sorted(set(re.findall(r'href="([^"]+)"', nav))) == ["/shop", "/shop/calc", "/shop/cart", "/shop/orders", "/shop/profile", "/shop/requests",
+                                                              "/shop/shares", "/whats-new"]
+
+
+def test_the_chats_without_an_answer_are_seen_on_the_folded_section_and_in_the_feed(app, monkeypatch):
+    from tires_sync import panel
+    client = owner(app)
+    monkeypatch.setattr(panel, "_chat_wait_count", lambda conn: 4)
+    side = sidebar(client.get("/orders").get_data(as_text=True))
+    head = re.search(r'data-sec="sales".*?<button[^>]*>(.*?)</button>', side, re.S).group(1)
+    assert re.search(r'<span data-hot="wait-sales" class="sb-count sb-sec-count sb-sec-wait" title="Чаты без ответа: 4">4</span>', head)
+    assert re.search(r'data-live-link="chats">.*?<span data-hot="live-chats" class="sb-count">4</span>', side, re.S)
+    feed = client.get("/tasks/feed").get_json()
+    assert feed["live"]["chats"] == {"n": 4, "red": False} and feed["hot_sec"].get("sales", 0) == 0       # grey: not in the red sum
+    monkeypatch.setattr(panel, "_chat_wait_count", lambda conn: 0)
+    assert "wait-sales" not in sidebar(client.get("/orders").get_data(as_text=True))
 
 
 def test_a_point_keeps_its_section_open(app):
@@ -106,3 +138,4 @@ def test_without_the_script_nothing_is_hidden():
     assert not re.search(r"(?m)^\.sb-group\.is-closed", css)
     assert 'classList.add("nav-js")' in NAVFOLD.read_text(encoding="utf-8")
     assert all('.navo-%s .sb-group[data-sec="%s"] .sb-items' % (key, key) in css for key in SECTIONS)
+    assert '.navc-sales .sb-group[data-open]:not([data-current]) .sb-items{display:none}' in css     # a point's own, folded before paint
