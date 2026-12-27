@@ -731,19 +731,27 @@ def only_ids(data: dict, ids: Optional[set]) -> dict:
     return dict(data, columns=columns)
 
 
-TYRE_SIZE = re.compile(r"(?<!\d)(\d{3})\s*/\s*(\d{2})\s*(?:/\s*Z?[RР]?|Z?[RР]|\s)\s*(\d{2})(?!\d)\s?([CС](?!\w))?", re.I)      # the Latin and the Cyrillic R, C
+_RIM = r"(\d{2}(?:[.,]5(?!\d))?)(?!\d)(?:\s?(LT|[CС])(?!\w))?"        # 16, 22.5; the letters after it: C (the Latin and the Cyrillic one), LT
+TYRE_SIZES = tuple((re.compile(p + _RIM, re.I), text) for p, text in (      # the Latin and the Cyrillic R; the first that is found
+    (r"(?<!\d)(\d{3})\s*/\s*(\d{2})\s*(?:/\s*Z?[RР]?|Z?[RР]|\s)\s*", "%s/%s R%s"),                    # 205/55 R16, 205/55/16, 385/65 R22.5
+    (r"(?<![\d.,])((?:2[5-9]|[34]\d))\s*[xх×*/]\s*(\d{1,2}(?:[.,]\d{1,2})?)\s*Z?[RР]\s*", "%sx%s R%s"),   # 31x10.5 R15: only with R (a wheel is 6.5x16)
+    (r"(?<![\d.,/xх×*])(\d{2}5)\s*Z?[RР]\s*", "%s R%s")))                                                # 195 R14C: no profile
 
 
-def short_tyre(name: str, brand_key: str) -> str:
-    """The brand and the size of a position for the card of the board («IKON 205/55 R16», the owner's mockup 2026-12-26), as its name writes
-    them. '' when the name has not both (a wheel, a position typed by hand): the board shows the whole name then."""
-    size, key = TYRE_SIZE.search(name or ""), re.sub(r"^S\d+:", "", str(brand_key or "")).strip()
-    if not size or not key:
-        return ""
+def short_tyre(name: str, brand_key: str) -> tuple:
+    """(the brand, the size) of a position for the card of the board («IKON», «205/55 R16», the owner's mockup 2026-12-26), as its name writes
+    them. The size is never cut there, the brand may be; a name without the brand of the key gives its words before (or after) the size.
+    () without a size (a wheel, a position typed by hand): the board shows the whole name then."""
+    size, text = next(((m, text) for rx, text in TYRE_SIZES for m in [rx.search(name or "")] if m), (None, ""))
+    key = re.sub(r"^S\d+:", "", str(brand_key or "")).strip()
+    if not size:
+        return ()
     found = None
-    for word in (key, key.split()[0]):                       # «IKON TYRES» of the key is «IKON» in the name
+    for word in (key, key.split()[0]) if key else ():        # «IKON TYRES» of the key is «IKON» in the name
         found = found or re.search(r"(?<!\w)%s(?!\w)" % re.escape(word), name, re.I)
-    return "%s %s/%s R%s%s" % ((found.group(0),) + size.group(1, 2, 3) + ("C" if size.group(4) else "",)) if found else ""
+    brand = found.group(0) if found else name[:size.start()].strip() or name[size.end():].strip()
+    *numbers, letters = size.groups()
+    return brand, text % tuple(n.replace(",", ".") for n in numbers) + (letters or "").upper().replace("С", "C")
 
 
 CARD_LAYOUT = "order.card.layout"      # user_pref: the three columns of the card in «Новый вид» — {"w": [3 shares], "off": [3 folded]}
@@ -980,7 +988,7 @@ def register(app) -> None:
 
     def board_positions(conn) -> dict:
         """The positions of every order for the card of the board (view only): {order: {"n": positions, "qty": pieces, "name": the first
-        one, "short": its brand and size}}."""
+        one, "short": (its brand, its size)}}."""
         found: dict = {}
         for order_id, name, qty, brand in conn.execute("SELECT order_id, name, qty, brand_key FROM order_item ORDER BY id"):
             row = found.get(order_id) or found.setdefault(order_id, {"n": 0, "qty": 0, "name": name, "short": short_tyre(name, brand)})
