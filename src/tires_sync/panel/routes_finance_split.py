@@ -56,6 +56,9 @@ def register(app) -> None:
         conn = get_conn()
         today = local_iso()[:10]
         start, end = _period(request.args, today)
+        same = next((p for p in fs.periods(conn) if p["start"] == start and p["end"] == end), None)
+        if same:                         # the very days of a closed period: the count as it was closed (the review 2026-12-26: a count
+            return redirect(PAGE + "/period/%d" % same["id"])      # anew differs in «на руках», the drivers' refund, today's rules)
         result, error = None, ""
         try:
             result = fs.compute(conn, start, end)
@@ -144,7 +147,7 @@ def register(app) -> None:
         today = local_iso()[:10]
         start, end = _period(request.args, today)
         mine = request.args.get("mine", "").strip()[:40]
-        found = close_wizard.check(conn, start, end, mine)
+        found = close_wizard.check(conn, start, end, mine, today)
         done = fs.get_period(conn, int(request.args["closed"])) if request.args.get("closed", "").isdigit() else None
         return render_template("finance_close.html", tab="split", w=found, mine=mine, today=today, done=done)
 
@@ -158,7 +161,7 @@ def register(app) -> None:
         start, end, mine = form.get("from", ""), form.get("to", ""), form.get("mine", "").strip()[:40]
         from urllib.parse import urlencode
         back = "/finance/close?" + urlencode({"from": start, "to": end, "mine": mine})
-        found = close_wizard.check(conn, start, end, mine)            # every step again: the page may be old, the form hand-made
+        found = close_wizard.check(conn, start, end, mine, local_iso()[:10])   # every step again: the page may be old, the form hand-made
         if found["closed"]:
             flash("Этот период уже закрыт: второй раз закрывать не нужно.")
             return redirect(back)

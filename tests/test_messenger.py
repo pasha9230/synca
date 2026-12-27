@@ -224,24 +224,28 @@ def _script_src(csp: str) -> list:
 def test_client_window_scripts_allowed(tmp_path):
     """The client's strict CSP (the owner 2026-12-18): no outside pictures; the one script let in is our messenger.js of /static, by the
     nonce of this very answer — on the catalog (the icon's digit and sound), in the window «?chat=1» and on the page of the dialog;
-    never inline, never eval, never a host, never 'self' for any other file; a new nonce every answer."""
+    never inline, never eval, never a host; a new nonce every answer. Only the catalog has one more, our own shop_catalog.js (the sum of
+    «В корзину», 2026-12-26) and so 'self'; every other page has neither."""
     app, owner, tok, conn, alpha, beta = setup(tmp_path)
     from tires_sync import user_prefs
-    user_prefs.put(conn, "shop1", "shop.fview2", 1, NOW)                                        # the catalog's plain view: no script of its own
+    user_prefs.put(conn, "shop1", "shop.fview2", 1, NOW)                                        # the catalog's plain view: only the script of the quantity
     conn.commit()
     s1 = as_user(app, conn, "shop1")
     for url in ("/shop", "/shop?chat=1", "/shop/orders", "/shop/messenger"):
         resp = s1.get(url)
         html, csp = resp.get_data(as_text=True), resp.headers["Content-Security-Policy"]
         tags = re.findall(r"<script\b[^>]*>", html)
+        catalog = url.startswith("/shop?") or url == "/shop"
+        if catalog:
+            assert tags.pop(0) == '<script src="/static/shop_catalog.js" defer>', url
         assert len(tags) == 1, (url, tags)
         nonce = re.fullmatch(r'<script src="/static/messenger\.js" nonce="([\w-]{20,})" defer>', tags[0]).group(1)
-        assert _script_src(csp) == ["'nonce-%s'" % nonce], (url, csp)            # only this tag: not 'self', no host, no unsafe
+        assert sorted(_script_src(csp)) == sorted((["'self'"] if catalog else []) + ["'nonce-%s'" % nonce]), (url, csp)     # no host, no unsafe
         assert "default-src 'none'" in csp and "connect-src 'self'" in csp and "unsafe" not in csp.split("style-src")[0]
         assert "unsafe-eval" not in csp and "strict-dynamic" not in csp and "https:" not in csp
         assert not re.search(r"<script(?![^>]*\bsrc=)", html) and not re.search(r"\son[a-z]+=", html)    # nothing inline
         assert html.count('src="/static/messenger.js"') == 1
-    first, again = (_script_src(s1.get("/shop").headers["Content-Security-Policy"])[0] for _ in range(2))
+    first, again = (_script_src(s1.get("/shop/orders").headers["Content-Security-Policy"])[0] for _ in range(2))
     assert first != again                                                                       # a nonce never repeats
     plain = app.test_client().get("/login")                                                     # nobody signed in: no chat, no nonce
     assert "nonce-" not in plain.headers["Content-Security-Policy"]

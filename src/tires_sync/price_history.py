@@ -243,8 +243,8 @@ def below_xlsx(rows: List[dict]) -> bytes:
 
 def _cell(text) -> str:
     """A text cell of Excel never read as a formula («=…», «+…», «-…», «@…»)."""
-    text = str(text or "")
-    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+    from .export_any import safe_text
+    return safe_text(str(text or ""))
 
 
 # --- «Найти позицию» of «Изменения цен» (the owner 2026-12-12) ---------------------------------------------------------------------------

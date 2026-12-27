@@ -34,7 +34,8 @@ def datas(outs):
 def test_all_switches_off_by_default_the_bot_is_as_before(tmp_path):
     w = world(tmp_path)
     conn = w["conn"]
-    assert not any(bot_setup.flags(conn).values()) and not message_texts.enabled(conn, message_texts.BOT_CANCELLED)
+    assert not any(v for k, v in bot_setup.flags(conn).items() if k not in bot_setup.DEFAULT_ON)
+    assert bot_setup.DEFAULT_ON == {"staff"} and not message_texts.enabled(conn, message_texts.BOT_CANCELLED)   # the owner 2026-12-26: staff on
     _d, outs = say(w, {"text": "/start size-205-55-r16"})
     assert outs[0]["text"] == bot.GREETING
     _d, outs = say(w, {"text": "/start partner"})

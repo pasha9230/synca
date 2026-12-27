@@ -357,6 +357,18 @@ def test_the_pages_cards_and_act(tmp_path):
     assert 'data-report-status="closed"' in closed and "data-report-settle" in closed
     assert client.get("/finance/report/%d/act.xlsx" % kept["id"]).status_code == 200
     assert client.get("/finance/report/%d/cards" % kept["id"]).status_code == 200
+    # the acts are «выгрузка финансов» (the review 2026-12-26): a role without it gets no file and sees no link, the pages stay
+    from tires_sync import roles
+    partner = as_user(app, conn, "partner1", "partner")
+    assert partner.get("/finance/report/%d/act.xlsx" % kept["id"]).status_code == 200
+    roles.set_role(conn, "partner", {}, set(roles.role_perms(conn, "partner")["rights"]) - {"export_finance"}, NOW, "owner")
+    conn.commit()
+    assert partner.get("/finance/report/%d/act.xlsx" % kept["id"]).status_code == 403
+    assert partner.get("/finance/report/act.xlsx?kind=month&from=2026-11-01").status_code == 403
+    for url in ("/finance/report/%d" % kept["id"], "/finance/report?kind=month&from=2026-11-01"):     # a closed one and an open one
+        seen = partner.get(url, follow_redirects=True)
+        assert seen.status_code == 200 and "act.xlsx" not in seen.get_data(as_text=True), url
+    assert "act.xlsx" in client.get("/finance/report/%d" % kept["id"]).get_data(as_text=True)
 
 
 def test_only_the_owner_and_the_partner_see_and_change_it(tmp_path):
