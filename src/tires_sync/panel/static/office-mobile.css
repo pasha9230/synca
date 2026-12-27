@@ -408,3 +408,34 @@
   body.ofc .navq-kbd{top:13px}
   body.ofc .btn:not(.btn--xs):not(.btn--link):not(.btn--link-gray),body.ofc .input:not(.input--sm),body.ofc .select:not(.select--sm){min-height:44px}
 }
+
+/* ---- «Деньги и отчёты» (the owner 2026-12-26, the mockup 2): one row of tabs under the finger, the period in one button, the sums at once ---- */
+@media (max-width:760px){
+  body.ofc :is([data-finance-tabs],[data-money-tabs],[data-split-tabs],[data-payouts-tabs]){flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;
+    scrollbar-width:none;padding-right:34px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 34px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 34px),transparent)}
+  body.ofc :is([data-finance-tabs],[data-money-tabs],[data-split-tabs],[data-payouts-tabs])::-webkit-scrollbar{display:none}
+  body.ofc :is([data-finance-tabs],[data-money-tabs],[data-split-tabs],[data-payouts-tabs]) a{flex:none;margin-bottom:0}
+  /* a page with its own row of tabs shows that one only: the pages of the row above are in the menu */
+  body.ofc [data-finance-tabs]:has(~ [data-money-tabs]),body.ofc [data-finance-tabs]:has(~ [data-split-tabs]){display:none}
+  body.ofc [data-money-tabs]{margin-top:0}
+  body.ofc .fin-period{display:block;margin-bottom:var(--s-3)}
+  body.ofc .dash .fin-period{margin-top:var(--s-3)}
+  body.ofc .fin-period>summary{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);min-height:44px;padding:8px 14px;border:1px solid var(--gray-200);
+    border-radius:10px;background:var(--gray-0);color:var(--gray-900);font-weight:600;font-size:15px;list-style:none;cursor:pointer}
+  body.ofc .fin-period>summary::-webkit-details-marker{display:none}
+  body.ofc .fin-period>summary::after{content:"▾";color:var(--gray-500)}
+  body.ofc .fin-period[open]>summary::after{transform:rotate(180deg)}
+  body.ofc .fin-period small{display:block;font-weight:400;font-size:12px;color:var(--gray-500)}
+  body.ofc .fin-period:not([open])+*{display:none}
+  body.ofc .fin-ph{display:block;color:inherit;text-decoration:none}
+  body.ofc .fin-ph span{display:block}
+  body.ofc .btn.fin-ph{display:flex;width:fit-content;margin:0 0 var(--s-3) auto}
+  body.ofc [data-dds-export]{display:none}   /* its copy .fin-ph is outside the folded period */
+  body.ofc [data-money-kassa]{scroll-margin-top:72px}   /* below the sticky top strip */
+  body.ofc .money-tiles{grid-template-columns:1fr 1fr;gap:10px}
+  body.ofc .money-tile{padding:10px 12px;min-width:0}
+  body.ofc .money-tile .v{font-size:21px}
+  body.ofc .money-tile .small{font-size:12px;line-height:1.35}
+  body.ofc .money-tile.is-main{grid-column:1/-1}
+  body.ofc .money-tile.is-main .v{font-size:26px}
+}

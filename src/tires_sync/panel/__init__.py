@@ -312,6 +312,20 @@ def create_app(config: dict) -> Flask:
             return "Вчера"
         return "%d %s%s" % (at.day, months[at.month - 1], "" if at.year == today.year else " %d" % at.year)
 
+    def period_label(start, end):
+        """A period on a button: 1–17 декабря, 27 ноября – 24 декабря (the year only when it is not this one, or the two differ)."""
+        a, b = _stamp(start)[0], _stamp(end)[0]
+        if a is None or b is None:
+            return "Период: %s — %s" % (day(start), day(end))
+        year = " %d" % b.year if b.year != _today().year or a.year != b.year else ""
+        last = "%d %s%s" % (b.day, months[b.month - 1], year)
+        if a.date() == b.date():
+            return last
+        if (a.year, a.month) == (b.year, b.month):
+            return "%d–%s" % (a.day, last)
+        return "%d %s%s – %s" % (a.day, months[a.month - 1], " %d" % a.year if a.year != b.year else "", last)
+
+    app.jinja_env.globals["period_label"] = period_label
     app.jinja_env.filters.update(money=money, money_k=money_k, money_delta=money_delta, phone=phone)
     app.jinja_env.filters.update(dt=dt, dt_at=dt_at, dt_utc=dt_utc, short_dt=short_dt, short_dt_utc=short_dt_utc, day=day, hm=hm, day_label=day_label)
     app.jinja_env.globals["audit_dt"] = audit_dt

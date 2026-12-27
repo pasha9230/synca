@@ -24,6 +24,8 @@
 .dash[data-theme="dark"] .card,.dash[data-theme="dark"] .dash-filters,.dash[data-theme="dark"] .table th,.dash[data-theme="dark"] .table td{background:var(--d-card);color:var(--d-text);border-color:var(--d-line)}
 .dash[data-theme="dark"] .tile{background:var(--d-bg);border-color:var(--d-line);color:var(--d-text)}
 .dash[data-theme="dark"] .select,.dash[data-theme="dark"] .input{background:var(--d-bg);color:var(--d-text);border-color:var(--d-line)}
+.dash[data-theme="dark"] .fin-period>summary{background:var(--d-card);color:var(--d-text);border-color:var(--d-line)}
+.dash[data-theme="dark"] .fin-period small,.dash[data-theme="dark"] .fin-period>summary::after{color:var(--d-text-2)}
 .dash *{min-width:0}
 .dash-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .dash-theme,.dash-tbl,.dash-seg button{border:1px solid var(--d-line);background:var(--d-card);color:var(--d-text-2);border-radius:6px;font:inherit;font-size:13px;cursor:pointer;min-height:32px;padding:4px 10px}

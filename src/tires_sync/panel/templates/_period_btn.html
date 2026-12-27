@@ -1,0 +1,4 @@
+{# «Деньги и отчёты» on a phone (the owner 2026-12-26, the mockup 2): a button over the block that follows it. Closed, it hides that block —
+   only under 760 px (office-mobile.css, `.fin-period`); a computer never sees the button and always sees the block. No script: <details>. #}
+{% macro period_btn(start, end, on=False, more=False) %}<details class="fin-period" data-period-btn><summary><span>{{ period_label(start, end) }}<small>{% if on %}<b data-period-on>отбор включён</b> · {% endif %}нажать — выбрать период{{ " и отбор" if more }}</small></span></summary></details>{% endmacro %}
+{% macro form_btn(title, open=False) %}<details class="fin-period fin-period--add" data-form-btn{% if open %} open{% endif %}><summary><span>{{ title }}</span></summary></details>{% endmacro %}

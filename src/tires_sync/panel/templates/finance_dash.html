@@ -14,6 +14,7 @@
 <p class="muted small">{{ d.start|day }} — {{ d.end|day }}; {% if d.compare == "none" %}без сравнения{% else %}сравнение с {{ d.prev_start|day }} — {{ d.prev_end|day }}{% endif %}</p></div>
 <div class="dash-head-tools"><nav class="dash-tabs" aria-label="Дашборд"><a href="/dashboard" aria-current="page">Дашборд</a><a href="/dashboard/plan">План</a></nav><button class="dash-theme" type="button" data-dash-theme aria-pressed="false">Тёмная тема</button></div></header>
 
+{% from "_period_btn.html" import period_btn %}{{ period_btn(d.start, d.end, d.chosen, True) }}
 <form method="get" class="dash-filters" data-dash-filters>
 <label class="field"><span class="label">Период</span><select class="select" name="p">{% for key, label in periods.items() %}<option value="{{ key }}"{% if key == d.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
 <label class="field"><span class="label">Сравнить с</span><select class="select" name="cmp" data-dash-compare>{% for key, label in compares.items() %}<option value="{{ key }}"{% if key == d.compare %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
