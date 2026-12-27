@@ -1,5 +1,5 @@
 """«Сняли с кассы» (ТЗ стр. 107, the owner 2026-12-08): the point writes a day and any sum, «К выплате» falls at once; no more than «К выплате»
-+ the threshold (3 000 ₽, the office's setting); below 0 — the point's debt, covered by the next accruals; the office confirms or cancels
+(the owner 2026-12-27; a debt made before, below 0, is covered by the next accruals — the tests make one with OVER); the office confirms or cancels
 with a reason; a closed period refuses; the DDS reads it as a payment to the point. Made-up data only."""
 from __future__ import annotations
 
@@ -33,21 +33,21 @@ def test_a_withdrawal_lowers_the_balance_at_once_and_is_a_payment_of_its_day(tmp
     assert conn.execute("SELECT COUNT(*) FROM audit WHERE action = 'point_cash'").fetchone()[0] == 1
 
 
-def test_more_than_owed_plus_the_threshold_is_refused(tmp_path):
+def test_more_than_owed_is_refused(tmp_path):
     conn = db(tmp_path)
     a, b = base(conn)
-    with pytest.raises(point_payouts.PayoutError) as err:
-        point_cash.add(conn, a, TODAY, 4550.01, "", NOW, "gamma", today=TODAY)              # 1 550 + 3 000 + 1 коп.
-    assert "не больше 4 550 ₽" in str(err.value)
-    assert not conn.execute("SELECT COUNT(*) FROM point_cash").fetchone()[0] and _due(conn, a) == 1550
-    point_cash.add(conn, a, TODAY, 4550, "", NOW, "gamma", today=TODAY)                       # exactly the limit: allowed
+    conn.execute("INSERT INTO app_state (key, value) VALUES ('point_cash_over', '3000.0')")    # the threshold of before: not read
     conn.commit()
-    assert _due(conn, a) == -3000
+    with pytest.raises(point_payouts.PayoutError) as err:
+        point_cash.add(conn, a, TODAY, 1550.01, "", NOW, "gamma", today=TODAY)              # 1 550 + 1 коп.
+    assert "не больше 1 550 ₽" in str(err.value)
+    assert not conn.execute("SELECT COUNT(*) FROM point_cash").fetchone()[0] and _due(conn, a) == 1550
+    point_cash.add(conn, a, TODAY, 1550, "", NOW, "gamma", today=TODAY)                       # exactly «К выплате»: allowed
+    conn.commit()
+    assert _due(conn, a) == 0
     with pytest.raises(point_payouts.PayoutError) as err:
         point_cash.add(conn, a, TODAY, 1, "", NOW, "gamma", today=TODAY)
-    assert "долг точки уже 3 000 ₽" in str(err.value)
-    point_cash.set_over_limit(conn, 0, NOW, "owner")                                          # the threshold is a setting
-    conn.commit()
+    assert "к выплате 0 ₽" in str(err.value)
     with pytest.raises(point_payouts.PayoutError):
         point_cash.add(conn, b, TODAY, _due(conn, b) + 0.01, "", NOW, "gamma", today=TODAY)
     for bad in (0, -5, "x"):
@@ -57,7 +57,8 @@ def test_more_than_owed_plus_the_threshold_is_refused(tmp_path):
         point_cash.add(conn, b, "2026-12-16", 1, "", NOW, "gamma", today=TODAY)              # a day after today
 
 
-def test_the_debt_is_covered_by_the_next_accruals(tmp_path):
+def test_the_debt_is_covered_by_the_next_accruals(tmp_path, monkeypatch):
+    monkeypatch.setattr(point_cash, "OVER", 3000.0)                                           # a debt made before 2026-12-27
     conn = db(tmp_path)
     a, b = base(conn)
     point_cash.add(conn, a, TODAY, 2550, "", NOW, "gamma", today=TODAY)
@@ -117,7 +118,8 @@ def test_unsettle_of_a_withdrawal_only_takes_back_the_settle(tmp_path):
     assert done["count"] == 2 and _due(conn, a) == 1050 and point_cash.listing(conn, TODAY, TODAY, a)[0]["state"] == "wait"
 
 
-def test_a_settle_or_a_closing_never_writes_off_the_debt(tmp_path):
+def test_a_settle_or_a_closing_never_writes_off_the_debt(tmp_path, monkeypatch):
+    monkeypatch.setattr(point_cash, "OVER", 3000.0)                                           # a debt made before 2026-12-27
     conn = db(tmp_path)
     a, b = base(conn)
     point_cash.add(conn, a, TODAY, 4550, "", NOW, "gamma", today=TODAY)
@@ -186,16 +188,16 @@ def test_the_pages_the_rights_and_the_setting(tmp_path):
     assert post(mine, "/my-point/income/cash", "tok", day=TODAY, amount="100").status_code == 404     # the switch off: no page
     switch(owner, tok, True)
     page = mine.get("/my-point/income").get_data(as_text=True).replace("\xa0", " ")
-    assert "data-cash-form" in page and "Можно снять до <b>4 550 ₽</b>" in page
-    assert post(mine, "/my-point/income/cash", "tok", day=TODAY, amount="5 000", comment="x").status_code == 302
+    assert "data-cash-form" in page and "Можно снять до <b>1 550 ₽</b>" in page
+    assert post(mine, "/my-point/income/cash", "tok", day=TODAY, amount="1 550,01", comment="x").status_code == 302
     assert not conn.execute("SELECT COUNT(*) FROM point_cash").fetchone()[0]
-    post(mine, "/my-point/income/cash", "tok", day=TODAY, amount="2 000", comment="аванс", p=str(b))  # its own point whatever is sent
-    assert conn.execute("SELECT point_id, amount FROM point_cash").fetchall() == [(a, 2000)]
+    post(mine, "/my-point/income/cash", "tok", day=TODAY, amount="1 200", comment="аванс", p=str(b))  # its own point whatever is sent
+    assert conn.execute("SELECT point_id, amount FROM point_cash").fetchall() == [(a, 1200)]
     page = mine.get("/my-point/income").get_data(as_text=True).replace("\xa0", " ")
-    assert "Долг точки: −450 ₽, погашается начислениями" in page or "Долг точки: -450 ₽, погашается начислениями" in page
+    assert "Можно снять до <b>350 ₽</b>" in page
     assert 'data-cash-state="wait"' in page
     office = owner.get("/points/payouts?tab=cash").get_data(as_text=True).replace("\xa0", " ")
-    assert "data-cash-rows" in office and "аванс" in office and "2 000 ₽" in office and 'data-ptab="cash"' in office
+    assert "data-cash-rows" in office and "аванс" in office and "1 200 ₽" in office and 'data-ptab="cash"' in office
     cash_id = conn.execute("SELECT id FROM point_cash").fetchone()[0]
     for role in ("chats", "point"):                                                           # only the money right confirms or cancels
         other = manager(app, conn, a, login_="u" + role) if role == "point" else None
@@ -213,9 +215,7 @@ def test_the_pages_the_rights_and_the_setting(tmp_path):
     post(owner, "/points/payouts/cash/%d/cancel" % cash_id, tok, reason="не снимали", tab="cash")
     assert conn.execute("SELECT cancel_reason FROM point_cash").fetchone()[0] == "не снимали"
     money = owner.get("/orders/settings/money").get_data(as_text=True)
-    assert "data-cash-over-form" in money
-    post(owner, "/orders/report/rates", tok, what="cash_over", cash_over="5 000")
-    assert point_cash.over_limit(conn) == 5000
+    assert "data-cash-over-form" not in money and "точка может снять не больше «К выплате»" in money
 
 
 def test_the_withdrawal_is_a_dds_expense_from_the_points_cash_and_is_in_the_journals(tmp_path):

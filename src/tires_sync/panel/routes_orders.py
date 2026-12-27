@@ -1189,7 +1189,7 @@ def register(app) -> None:
                                owner_share=order_report.rate_on(rates, "owner_share", today), defaults=order_report.DEFAULTS,
                                handoff_fee=order_report.rate_on(rates, "handoff_fee", today), labels=order_report.share_labels(conn),
                                oth_sale_fee=order_report.rate_on(rates, "oth_sale_fee", today), income_shown=order_report.income_shown(conn),
-                               income_switch=current_user()["role"] == "owner", cash_over=point_cash.over_limit(conn),
+                               income_switch=current_user()["role"] == "owner",
                                kpi={name: order_report.rate_on(rates, name, today) for name in ("kpi_orders", "kpi_tyres", "kpi_bonus")},
                                kpi_from=order_report.KPI_FROM, per_tyre_from=order_report.HANDOFF_PER_TYRE_FROM,
                                issue_per_tyre_from=order_report.POINT_FEE_PER_TYRE_FROM,
@@ -1219,16 +1219,6 @@ def register(app) -> None:
             on = request.form.get("on") == "1"
             if order_report.set_income_shown(conn, on, now_iso(), author()):
                 flash("Точки видят страницу «Доход»." if on else "Страница «Доход» скрыта от точек.")
-            return redirect(MONEY_PAGE)
-        if request.form.get("what") == "cash_over":                     # «Сняли с кассы»: how far a point may go below 0 (the owner's)
-            if current_user()["role"] != "owner":
-                abort(403)
-            try:
-                changed = point_cash.set_over_limit(conn, parse_amount(request.form.get("cash_over", "")), local_iso(), author())
-            except (ValueError, point_cash.PayoutError) as err:
-                flash(str(err) if isinstance(err, point_cash.PayoutError) else "Порог: нужно число.")
-                return redirect(MONEY_PAGE)
-            flash("Порог «Сняли с кассы» сохранён." if changed else "Порог не менялся.")
             return redirect(MONEY_PAGE)
         if request.form.get("what") == "point_rates":                   # «Индивидуальные настройки» of a point (ТЗ 95): from a date, as «Ставки»
             try:
