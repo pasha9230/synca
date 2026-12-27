@@ -21,14 +21,14 @@ def page(tmp_path, url, client=None):
 
 
 def section_tags(html):
-    return {m.group(1): m.group(0) for m in re.finditer(r'<nav class="sb-group" data-sec="(\w+)"[^>]*>', html)}
+    return {m.group(1): m.group(0) for m in re.finditer(r'<nav class="sb-group(?: is-closed)?" data-sec="(\w+)"[^>]*>', html)}
 
 
 def test_every_section_has_a_fold_button_tied_to_its_links(tmp_path):
     html = page(tmp_path, "/")
     assert set(section_tags(html)) == set(SECTIONS)
     for key, label in SECTIONS.items():
-        assert ('<button type="button" class="sb-fold" aria-expanded="true" aria-controls="sb-sec-%s">'
+        assert ('<button type="button" class="sb-fold" aria-expanded="false" aria-controls="sb-sec-%s">'
                 '<span class="sb-label">%s</span>' % (key, label)) in html
         assert '<div class="sb-items" id="sb-sec-%s">' % key in html
     assert html.count('class="i sb-chev"') == len(SECTIONS)

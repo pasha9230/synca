@@ -7,6 +7,8 @@ from __future__ import annotations
 import logging
 from typing import Callable, Dict
 
+from flask import current_app, session
+
 from . import nav_catalog
 from .common import current_user, get_conn, once, own_point
 
@@ -59,12 +61,22 @@ def counts() -> Dict[str, int]:
 
 
 def sections() -> Dict[str, int]:
-    """{key of a section: the sum of its items' hot counters}."""
+    """{key of a section: the sum of its items' red counters}: the hot ones and the person's late tasks — the section is folded by default
+    (2026-12-27), so what is red inside must be seen on its title. Not in counts(): «(N)» of the tab is only the new."""
     out: Dict[str, int] = {}
     for key, n in counts().items():
         section = nav_catalog.IN_MENU.get(key)
         if section:
             out[section] = out.get(section, 0) + n
+    if counts():
+        try:
+            if nav_catalog.visible(nav_catalog.BY_KEY["tasks"]):
+                from . import tasks_counter
+                due = tasks_counter(get_conn(), session["user"], current_app.config["AUTHOR"], False, current_user()["as_point"])
+                if due["late"]:                                  # the item is red only then (base.html nav_count)
+                    out["team"] = out.get("team", 0) + int(due["count"] or 0)
+        except Exception:                                        # noqa: BLE001 - a counter is never worth the page
+            log.exception("a hot counter of the menu failed: tasks")
     return out
 
 
