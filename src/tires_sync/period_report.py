@@ -438,10 +438,11 @@ def build(conn, kind: str, start: str, end: str) -> dict:
     avito_now = finance_dash.avito_with_expenses(f, start, end, finance_dash.avito_spend(conn, start, end))
     avito_old = finance_dash.avito_with_expenses(f, p_start, p_end, finance_dash.avito_spend(conn, p_start, p_end))
     avito_avg = finance_dash.avito_with_expenses(f, a_start, a_end, finance_dash.avito_spend(conn, a_start, a_end))
-    fees_now = finance_dash._point_fees(conn, start, end)
+    shift = finance_split.points_shift(conn, min(p_start, a_start), end)             # the closed days — as they were closed
+    fees_now = finance_dash._point_fees(conn, start, end, shift=shift)
     now = finance_dash.summary(f, start, end, None, avito_now, *fees_now)
-    old = finance_dash.summary(f, p_start, p_end, None, avito_old, *finance_dash._point_fees(conn, p_start, p_end))
-    avg = finance_dash.summary(f, a_start, a_end, None, avito_avg, *finance_dash._point_fees(conn, a_start, a_end))
+    old = finance_dash.summary(f, p_start, p_end, None, avito_old, *finance_dash._point_fees(conn, p_start, p_end, shift=shift))
+    avg = finance_dash.summary(f, a_start, a_end, None, avito_avg, *finance_dash._point_fees(conn, a_start, a_end, shift=shift))
     # «Доходность по условиям» (the owner 2026-12-01): the orders' line of «Условия расчёта», a figure of its own — «наценка», the net and
     # the split stay as they are; a closed report keeps what it had (its snapshot), nothing is counted again
     terms, terms_accounts = finance_dash.terms_by_account(conn, start, end)
@@ -494,7 +495,7 @@ def build(conn, kind: str, start: str, end: str) -> dict:
     brands = finance_dash.group(sales, "brand", finance_dash.TOP)
     return {"kind": kind, "start": start, "end": end, "days": finance_dash.days_of(start, end), "prev_start": p_start, "prev_end": p_end,
             "avg_start": a_start, "avg_end": a_end, "now": now, "cards": cards, "lines": lines, "split": split, "split_error": split_error,
-            "points": points, "points_expense": split["by_kind"]["points"] if split else None, "signals": signals, "issues": found,
+            "points": points, "points_apart": finance_split.points_apart(conn, start, end, shift), "points_expense": split["by_kind"]["points"] if split else None, "signals": signals, "issues": found,
             "models": finance_dash.group(sales, "model", finance_dash.TOP), "sizes": finance_dash.group([r for r in sales if r["size"] != finance_dash.NONE], "size", finance_dash.TOP),
             "brands": brands, "accounts": finance_dash.account_lines(f, start, end, {}, avito_now), "imported": f["imported"],
             "data": data_rows, "terms": terms, "terms_accounts": terms_accounts}
@@ -740,6 +741,7 @@ def merged(results: List[dict], start: str, end: str) -> dict:
             + [n for r in results for n in r.get("notes", [])]}
 
 
+@finance.locked
 def close(conn, kind: str, start, end, now: str, author: str) -> int:
     """Closes the open days of the period (finance_split.close_period of each open piece) and keeps the report as it is now; the split of
     the report is then the sum of the closed periods of its days. Nothing left open: the summary of the periods closed before."""
@@ -960,6 +962,13 @@ def act_xlsx(report: dict, closed: Optional[dict] = None) -> bytes:
         c.font = bold
     pt.cell(pt.max_row, 6).number_format = "0.0%"
     pt.cell(pt.max_row, 7).number_format = money
+    if report.get("points_apart"):
+        apart = report["points_apart"]
+        for name, value in (("Начислено после закрытия — в закрытый расчёт не вошло, ₽", -apart["since"]),
+                            ("Учтено корректировками этих дней, ₽", apart["late"]),
+                            ("Начислено точкам в расчёте, ₽", report["now"]["point_fees"])):
+            pt.append([name] + [None] * 5 + [value])
+            pt.cell(pt.max_row, 7).number_format = money
     if report.get("points_expense") is not None:
         pt.append([])
         pt.append(["Выплаты точкам в расходах периода (раздел прибыли), ₽", report["points_expense"]])

@@ -298,3 +298,119 @@ def test_the_dashboard_opens_on_a_part_of_an_import(tmp_path, monkeypatch):
     do_import(conn)                                                                         # 23.10–20.11
     for days in (("2026-11-01", "2026-11-30"), ("2026-11-18", "2026-11-19")):
         assert fd.dashboard(conn, "custom", "2026-11-30", *days, visual=True)["charts"]["kpis"]
+
+
+def path_of(conn):
+    return conn.execute("PRAGMA database_list").fetchone()[2]
+
+
+def test_an_undo_during_the_closing_waits_and_is_refused(world, monkeypatch):
+    """The race of the review: the correction is counted in the result being saved and undone before it is saved — then the difference
+    came back and could be counted twice. The undo waits for the closing and is refused."""
+    from threading import Event, Thread
+
+    from tires_sync import store
+    conn, client, pid = world
+    accrue(conn, 700)
+    press(client, pid, "700.00")
+    row, path = fs.list_points_late(conn, period_id=pid)[0]["id"], path_of(conn)
+    counted, said, real = Event(), [], fs.compute
+
+    def slow(*args, **kwargs):
+        out = real(*args, **kwargs)
+        counted.set()
+        undo.join(1.0)                                                                       # time enough for an undo that does not wait
+        return out
+
+    def take_off():
+        mine = store.connect(path)
+        try:
+            counted.wait(10)
+            fs.delete_adjust(mine, row, NOW, "owner")
+            mine.commit()
+            said.append("undone")
+        except finance.FinanceError as err:
+            said.append(str(err))
+        finally:
+            mine.close()
+    undo = Thread(target=take_off)
+    monkeypatch.setattr(fs, "compute", slow)
+    undo.start()
+    second = fs.close_period(conn, *NEXT, NOW, "owner")
+    conn.commit()
+    undo.join()
+    assert len(said) == 1 and "закрыт" in said[0]
+    assert len(fs.list_points_late(conn, period_id=pid)) == 1 and fs.points_late(conn) == []
+    saved = fs.get_period(conn, second)["result"]
+    assert [e["amount"] for e in saved["expenses"] if e["day"] == "2026-11-30"] == [700]
+
+
+def test_a_closing_waits_for_an_undo_begun_before_it(world):
+    from threading import Thread
+
+    from tires_sync import store
+    conn, client, pid = world
+    accrue(conn, 700)
+    press(client, pid, "700.00")
+    fs.delete_adjust(conn, fs.list_points_late(conn, period_id=pid)[0]["id"], NOW, "owner")   # not committed yet
+    path = path_of(conn)
+
+    def close():
+        mine = store.connect(path)
+        fs.close_period(mine, *NEXT, NOW, "owner")
+        mine.commit()
+        mine.close()
+    closing = Thread(target=close)
+    closing.start()
+    closing.join(0.5)
+    conn.commit()
+    closing.join()
+    saved = fs.get_period(conn, fs.periods(conn)[0]["id"] if fs.periods(conn)[0]["id"] != pid else fs.periods(conn)[1]["id"])["result"]
+    assert not [e for e in saved["expenses"] if e["day"] == "2026-11-30"] and fs.points_late(conn, pid)[0]["amount"] == 700
+
+
+def test_the_locks_are_kept_by_a_write_and_let_go_without_one(world):
+    conn, _, pid = world
+    conn.execute("BEGIN IMMEDIATE")
+    fs.compute(conn, *NEXT)                                                                   # nothing it reads commits the lock away
+    assert conn.in_transaction
+    conn.rollback()
+    with pytest.raises(finance.FinanceError):
+        fs.close_period(conn, *WEEK, NOW, "owner")
+    assert not conn.in_transaction
+    with pytest.raises(finance.FinanceError, match="закрыт"):
+        finance.add_expense(conn, WEEK[0], "Домен", "100", "", NOW, "owner")
+    assert not conn.in_transaction
+    eid = finance.add_expense(conn, NEXT[0], "Домен", "100", "", NOW, "owner")
+    assert conn.in_transaction
+    conn.commit()
+    assert finance.update_expense(conn, eid, NEXT[0], "Домен", "100", "", NOW, "owner") is False and not conn.in_transaction
+
+
+def test_the_points_per_tyre_and_the_table_agree_with_the_card(world):
+    conn, client, pid = world
+
+    def seen(days):
+        d = fd.dashboard(conn, "custom", "2026-11-30", *days, visual=True)
+        card = next(c["value"] for c in d["charts"]["kpis"] if c["key"] == "accrued")
+        rep = pr.build(conn, "custom", *days)
+        assert d["now"]["point_fees"] == card == rep["now"]["point_fees"] == fd.brief(conn, *days)["point_fees"]
+        assert d["points_apart"] == rep["points_apart"]
+        return d["now"]["point_per_tyre"], sum(p["fee"] for p in rep["points"]), rep["points_apart"]
+    assert seen(WEEK) == (75, 300, None) and seen(NEXT) == (75, 300, None)
+    accrue(conn, 700)
+    left = {"start": WEEK[0], "end": WEEK[1], "counted": [], "left": 700}
+    assert seen(WEEK) == (75, 1000, {"since": 700, "late": 0, "periods": [left]}) and seen(NEXT) == (75, 300, None)
+    url = "/finance/report?kind=custom&from=%s&to=%s"
+    html = text(client, url % WEEK)
+    assert "data-points-apart-total" in html and "700 ₽ не учтено" in html
+    press(client, pid, "700.00")
+    done = dict(left, counted=[{"day": "2026-11-30", "amount": 700}], left=0.0)
+    assert seen(WEEK) == (75, 1000, {"since": 700, "late": 0, "periods": [done]})
+    per_tyre, table, apart = seen(NEXT)
+    assert (per_tyre, table, apart["since"], apart["late"]) == (250, 300, 0, 700)
+    html = text(client, url % WEEK)
+    assert "700 ₽ учтено корректировкой" in html and "не учтено" not in html
+    assert "data-points-apart-said" in text(client, "/dashboard?p=custom&from=%s&to=%s" % WEEK)
+    book = openpyxl.load_workbook(__import__("io").BytesIO(pr.act_xlsx(pr.build(conn, "custom", *WEEK), None)))
+    assert [r[6] for r in book["Точки"].iter_rows(values_only=True) if str(r[0]).startswith("Начислено точкам в расчёте")] == [300]

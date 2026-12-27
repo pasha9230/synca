@@ -1,0 +1,2 @@
+{# what the points were accrued after the closing of a period: counted by a correction or not yet (finance_split.points_apart) #}
+{% for p in a.periods %}<p class="small muted" data-points-apart-said>Доначислено точкам после закрытия периода {{ p.start|day }}–{{ p.end|day }}: {% for c in p.counted %}{{ c.amount|money }} учтено корректировкой {{ c.day|day }}{{ "; " if not loop.last }}{% endfor %}{% if p.left %}{{ "; " if p.counted }}{{ p.left|money }} не учтено (кнопка «Учесть в следующем периоде» — в закрытом расчёте){% endif %}.</p>{% endfor %}
