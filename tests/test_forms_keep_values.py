@@ -413,7 +413,7 @@ KEEP = {
         "/orders/settings/tiktak/mail-hours": "from to", "/orders/templates/text": "body", "/orders/templates/wait-auto": "on",
         "/points/notify": "on", "/reviews/ask": "hours start", "/reviews/ask/auto": "on",
         "/reviews/yandex/N": "author point_id score text url", "/settings/calc-terms/general": "pct",
-        "/settings/notify/mine": "hot sound", "/settings/roles/N": "name r_bulk r_delete r_money r_publish r_send",
+        "/settings/notify/mine": "hot sound", "/settings/roles/rename": "name",
         "/supplier/returns/schedule": "days mode time weekday", "/supplier/templates": "body subject",
         "/team/N/settings": "admins_only title", "/users/main-name": "name", "/users/office2/role": "display_name role",
         "/users/office2/sheet-label": "sheet_label", "/users/shop-responsible": "login", "/users/shop-responsible/backup": "login",

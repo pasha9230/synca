@@ -47,7 +47,7 @@
 {% for m in ref.months %}<tr data-ref-month="{{ m.month }}"><td>{{ m.month[5:7] }}.{{ m.month[:4] }}</td><td class="num">{{ m.tyres }}</td><td>{{ m.name }}{% if m.manual %} <span class="small muted">(вручную: {{ m.manual.reason }})</span>{% endif %}</td><td class="num">{{ m.rub|money }}</td><td class="num">{{ m.bonus|money }}</td><td class="num">{{ m.paid|money }}</td><td class="num">{{ m.owed|money }}</td></tr>{% endfor %}
 </tbody></table></div>{% else %}<p class="muted" style="margin:0">Начислений пока нет: бонус появляется, когда заказ переданного клиента выполнен.</p>{% endif %}
 {% if can_post("b2b_referral_pay") %}<div class="row" style="gap:var(--s-4);flex-wrap:wrap;align-items:flex-end">
-<form method="post" action="/b2b/c/{{ login }}/referral/pay" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-ref-pay><input type="hidden" name="csrf" value="{{ csrf_token() }}">
+<form method="post" action="/b2b/c/{{ login }}/referral/pay" class="row" style="gap:var(--s-3);flex-wrap:wrap;align-items:flex-end" data-ref-pay data-once><input type="hidden" name="csrf" value="{{ csrf_token() }}">{{ once_field() }}
 <label class="field"><span class="label">Выплата за месяц</span><select class="select" name="month">{% for m in ref.months if m.owed > 0 %}<option value="{{ m.month }}">{{ m.month[5:7] }}.{{ m.month[:4] }} — {{ m.owed|money }}</option>{% else %}<option value="">нечего выплачивать</option>{% endfor %}</select></label>
 <label class="field"><span class="label">Сумма, ₽ (пусто — всё)</span><input class="input" name="amount" inputmode="decimal" size="8"></label>
 <label class="field"><span class="label">Дата</span><input class="input" type="date" name="day" value="{{ today }}" max="{{ today }}"></label>

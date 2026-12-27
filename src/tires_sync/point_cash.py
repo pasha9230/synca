@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Dict, Iterable, List, Optional
 
-from . import point_payouts, store
+from . import form_once, point_payouts, store
 from .point_payouts import PayoutError, _money, ru_day
 
 OVER_KEY = "point_cash_over"           # app_state: how far below 0 a point may go («К выплате» + this), ₽
@@ -76,7 +76,7 @@ def _check_day(conn, point_id: int, day, today: str, what: str) -> str:
     return day
 
 
-def add(conn, point_id: int, day, amount, comment, now: str, author: str, today: Optional[str] = None) -> dict:
+def add(conn, point_id: int, day, amount, comment, now: str, author: str, today: Optional[str] = None, once: str = "") -> dict:
     """A withdrawal of the point: checked (the day, the sum, the limit counted inside one write: BEGIN IMMEDIATE), written as a payment.
     Returns {id, amount, total (К выплате after it)}."""
     today = (today or now)[:10]
@@ -95,6 +95,7 @@ def add(conn, point_id: int, day, amount, comment, now: str, author: str, today:
         conn.commit()
     conn.execute("BEGIN IMMEDIATE")
     try:
+        form_once.take(conn, once, now)                  # a double press of the same withdrawal: the key of the form
         got = room(conn, int(point_id), today)
         if amount > got["available"]:
             if got["available"] <= 0:

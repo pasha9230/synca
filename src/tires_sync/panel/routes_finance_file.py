@@ -7,12 +7,14 @@ from __future__ import annotations
 
 from flask import abort, flash, redirect, render_template, request
 
-from .. import finance_file as ff
-from .common import author, get_conn, login_required
+from .. import finance_file as ff, form_once
+from .common import SUMS_PAGES, author, get_conn, login_required, once_answer
 from .routes_finance import _names, _who
 from .routes_orders import local_iso
 
 PAGE = "/finance/file"
+# the calculator of the split by a file: its result is the profit
+SUMS_PAGES.update({"finance_file_" + name: "profit" for name in ("page", "upload", "calc", "save", "open", "delete")})
 BODY_MAX = 16 * 1024 * 1024       # an export of the table and the rows sent back with the page (the panel's 2 MB is for small uploads)
 
 
@@ -98,12 +100,19 @@ def register(app) -> None:
         _who()
         conn = get_conn()
         try:
+            once = form_once.of(request.form)
+            form_once.check(conn, once)                          # a repeat: nothing to count
             rows = _form_rows()
             start, end, chosen, extra, with_expenses = _inputs(rows)
             picked = ff.pick(rows, chosen, start, end)
             result = ff.calculate(conn, picked, start, end, extra, with_expenses) if picked else None
+            form_once.take(conn, once, local_iso())              # the write lock from here: the long count is over
             calc_id = ff.save(conn, request.form.get("title"), picked, result or {}, extra, with_expenses, local_iso(), author())
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            once_answer(err)
+            return redirect(PAGE)
         except ff.FileError as err:
             conn.rollback()
             flash(str(err))

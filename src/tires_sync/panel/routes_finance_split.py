@@ -8,8 +8,8 @@ import json
 
 from flask import Response, abort, flash, redirect, render_template, request
 
-from .. import finance, finance_split as fs
-from .common import author, get_conn, login_required
+from .. import finance, finance_split as fs, form_once
+from .common import SUMS_PAGES, author, get_conn, login_required, once_answer, shows
 from .routes_finance import _names, _period, _staff, _who
 from .routes_finance_file import BODY_MAX
 from .routes_orders import local_iso
@@ -27,6 +27,17 @@ def _fail(err) -> Response:
     get_conn().rollback()
     flash(str(err))
     return redirect(_back())
+
+
+def _seen_event(event: dict) -> dict:
+    """A record of the journal for who may not see the profit: «Период … закрыт» without who gets how much."""
+    if event["action"] != "close" or shows("profit"):
+        return event
+    return dict(event, text=event["text"].partition(" закрыт: ")[0] + " закрыт")
+
+
+# nothing but the split of the profit: the act, the closing with its reconcile by the net profit
+SUMS_PAGES.update({"finance_close_page": "profit", "finance_close_do": "profit", "finance_split_act": "profit"})
 
 
 def _repeats_open(conn) -> int:
@@ -54,7 +65,7 @@ def register(app) -> None:
         return render_template("finance_split.html", tab="split", start=start, end=end, today=today, result=result, error=error,
                                closed=closed, data=fs.settings(conn), periods=fs.periods(conn), imports=fs.imports(conn),
                                adjusts=fs.list_adjusts(conn, start, end), names=_names(conn), roles=fs.ROLES, split_label=fs.split_label,
-                               events=[e for e in finance.list_events(conn) if e["kind"] in ("split", "import", "advance")][:40],
+                               events=[_seen_event(e) for e in finance.list_events(conn) if e["kind"] in ("split", "import", "advance")][:40],
                                repeats_open=_repeats_open(conn))
 
     @app.route(PAGE + "/settings")
@@ -197,9 +208,14 @@ def register(app) -> None:
         conn = get_conn()
         form = request.form
         try:
+            form_once.take(conn, form_once.of(form), local_iso())
             fs.add_adjust(conn, form.get("day"), form.get("account"), form.get("amount"), form.get("reason"), form.get("period_id"),
                           local_iso(), author())
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            once_answer(err)
+            return redirect(_back())
         except finance.FinanceError as err:
             return _fail(err)
         flash("Корректировка записана (видна в журнале).")
@@ -264,8 +280,13 @@ def register(app) -> None:
                     mapping["hand"][who] = mapping["hand"].get(who, 0.0) + round(amount, 2)
             if form.get("adv_amount", "").strip():
                 mapping["advance"] = {"giver": form.get("adv_giver"), "holder": form.get("adv_holder"), "amount": form.get("adv_amount")}
+            form_once.take(conn, form_once.of(form), local_iso())
             batch = fs.apply_import(conn, parsed, mapping, form.get("from"), form.get("to"), local_iso(), author())
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            once_answer(err)
+            return redirect(PAGE)
         except (finance.FinanceError, KeyError, TypeError) as err:
             conn.rollback()
             flash(str(err) if isinstance(err, finance.FinanceError) else "Данные файла повреждены: загрузите файл заново.")
@@ -343,9 +364,13 @@ def register(app) -> None:
         conn = get_conn()
         form = request.form
         try:
+            form_once.take(conn, form_once.of(form), local_iso())
             fs.add_advance(conn, form.get("day"), form.get("giver"), form.get("holder"), form.get("amount"), form.get("comment"),
                            local_iso(), author())
             conn.commit()
+        except form_once.Repeated as err:
+            conn.rollback()
+            once_answer(err)
         except finance.FinanceError as err:
             conn.rollback()
             flash(str(err))
