@@ -399,6 +399,7 @@ def test_a_taken_down_news_is_never_called_shown(w):
     CLOCK["now"] = datetime(2027, 3, 1, 9, 0, 0)                                               # past, its own old end date kept
     w["conn"].execute("UPDATE panel_news SET stopped_at = ''")
     w["conn"].commit()
+    login(w["owner"])                                                                          # two months later: the sign-in of 7 days is over
     send(w, news_id=nid, date_to="2027-02-01", again="1")
     assert "срок закончился" in w["owner"].get("/team/news/%d" % nid).get_data(as_text=True)
 

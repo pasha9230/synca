@@ -12,7 +12,7 @@
 {% if rows %}
 {% set gone = {"how": "delete", "label": "Удалить", "cls": "btn--danger", "confirm": "Удалить отмеченные новости? Они исчезнут с панелей и из этого списка."} %}
 {% set stop = {"how": "stop", "label": "Снять", "confirm": "Снять отмеченные новости? Они сразу исчезнут с панелей; вернуть можно в «Прошедших»."} %}
-{{ bar("news-bulk", "/team/news/bulk", [{"how": "resume", "label": "Вернуть снятые"}, {"how": "extend", "label": "Продлить"}, gone] if tab == "past" else [stop, {"how": "extend", "label": "Продлить"}, gone], "", total=rows|length, fields={"tab": tab}) }}
+{{ bar("news-bulk", "/team/news/bulk", [{"how": "extend", "label": "Продлить"}, {"how": "resume", "label": "Вернуть снятые"}, gone] if tab == "past" else [{"how": "extend", "label": "Продлить"}, stop, gone], "", total=rows|length, fields={"tab": tab}) }}
 <label class="pn-extend pn-extend--bulk">Продлить до <input class="input input--sm" type="date" name="date_to" form="news-bulk" min="{{ today }}"></label>
 <section class="card" data-news-list>{% for r in rows %}<div class="pn-line" data-news-row="{{ r.id }}">{{ tick("news-bulk", r.id) }}
 <div class="pn-line-main"><a class="pn-line-t" href="/team/news/{{ r.id }}">{{ r.title }}</a>{% if r.subtitle %}<div class="small muted">{{ r.subtitle }}</div>{% endif %}
