@@ -1089,6 +1089,12 @@ def sees(kind: str) -> bool:
     return user["role"] not in ("point", "client", "driver") and users.has_right(user["perms"], MONEY_SEE[kind])
 
 
+def audit_text(entry: dict) -> str:
+    """A record of the journal in words for this reader: without the money (and the markups) they may not see (texts.audit_text)."""
+    from . import texts
+    return texts.audit_text(entry, frozenset(kind for kind in MONEY_SEE if not sees(kind)))
+
+
 def sums_seen() -> frozenset:
     """The money kinds shown on a page (a file) that prints the turnover too — «Деньги и отчёты» (the owner 2026-12-26: a switch off hides
     the sums everywhere). A sum left there would give the hidden one back by a subtraction: turnover − profit = the purchase and the other

@@ -77,10 +77,18 @@ def _own_value(text: str) -> dict:
     if text.endswith("%"):
         number = text[:-1]
         if re.fullmatch(r"[+\-]?[0-9]+(\.[0-9]+)?", number):
+            _purchase_base()
             return {"pct": float(number) + 0.0}                        # «−0 %» is 0
     elif re.fullmatch(r"[0-9]+", text):
         return {"price": int(text)}
     raise ValueError("Введите цену в рублях (6990) или процент к закупке (+5 % или −5 %).")
+
+
+def _purchase_base() -> None:
+    """A price from the purchase (a % to it, the purchase + ₽): its result in «было → станет» and in the feed gives the purchase back —
+    only for who sees it (2026-12-27); a sale price in ₽ is anyone's."""
+    if not sees("purchase"):
+        raise ValueError("Цена от закупки — только с правом «Видеть закупку». Введите цену продажи в рублях.")
 
 
 PAGE_SIZES = (10, 50, 100, 200, 500)
@@ -470,13 +478,21 @@ def register(app) -> None:
                 if i["own_some"] and offer is not None and i.get("purchase"):     # «Вернуть цену по настройкам фида»: what the first account gets back
                     i["brand_price"] = position_price(dataclasses.replace(offer, base_price=float(i["purchase"])),
                                                       dataclasses.replace(effective, own_prices={}))
-            if len(accounts) > 1 and can_post("catalog_own_price_inline"):   # the cell's line «Шины СПб 6 990 · Шина-Колесо 7 130»
+            if len(accounts) > 1 and can_post("catalog_own_price_inline") and sees("purchase"):   # the cell's line «Шины СПб 6 990 · Шина-Колесо 7 130»
+                # (the accounts' shifts are %s of the purchase: with two public prices they give it back — only with «Видеть закупку»)
                 shifts = {}
                 for i in shown:
                     if i.get("brand", "") not in shifts:
                         shifts[i.get("brand", "")] = json.dumps([[connections.display_name(conn, a["id"]), shift]
                                                          for a, shift in service.account_shifts(conn, i.get("brand", ""), accounts)], ensure_ascii=False)
                     i["own_shifts"] = shifts[i.get("brand", "")]
+        if not sees("purchase"):                                      # an own price «+x % к закупке» gives the purchase back with the price
+            for i in shown:
+                if isinstance(i.get("own_here"), dict) and "pct" in i["own_here"]:
+                    i.update(own_here={"hidden": True}, own_text=service.OWN_HIDDEN)
+                for w in i.get("own_where") or []:
+                    if "к закупке" in w["text"]:
+                        w["text"] = service.OWN_HIDDEN
         on_oth = order_oth.goods_on_oth(conn)                        # our own tyres of refused orders: a mark only, the feed is not touched
         shown = [dict(i, oth=on_oth.get(i["goods_id"]), on_sale=i["goods_id"] in on_sale) for i in shown]
         if market_on:
@@ -1046,6 +1062,8 @@ def register(app) -> None:
                 text = str(form.get("value") or "").replace(" ", "").replace("\u00a0", "").replace(",", ".").replace("−", "-")
                 if kind not in ("pct", "price") or not re.fullmatch(r"[+\-]?\d+(\.\d+)?", text):
                     raise ValueError("Введите процент к закупке или цену продажи числом.")
+                if kind == "pct":
+                    _purchase_base()
                 value = {"pct": float(text)} if kind == "pct" else {"price": float(text)}
             outside = None
             if value is not None:                                                     # the reset also for a position not in the panel's set
@@ -1057,7 +1075,7 @@ def register(app) -> None:
                     raise ValueError("Закупка этой позиции неизвестна: процент не от чего считать. Поставьте цену продажи в рублях.")
                 gap = own_price_log.below_gap(offers[goods_id].base_price, [value])
                 if gap and form.get("below_ok") != "1":                             # the owner 2026-12-10: below the purchase — asked first
-                    raise ValueError(own_price_log.below_text(gap))
+                    raise ValueError(own_price_log.below_text(gap, sees("purchase")))
             until_day = str(form.get("until_day") or "").strip()
             if until_day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", until_day):
                 raise ValueError("Дата окончания: ДД.ММ.ГГГГ.")
@@ -1116,7 +1134,7 @@ def register(app) -> None:
                             connections.display_name(conn, account["id"]), service.own_price_text(each[account["id"]]), err))
                 gap = own_price_log.below_gap(offer.base_price, list(each.values()))
                 if gap and form.get("below_ok") != "1":                             # the owner 2026-12-10: below the purchase — asked first
-                    raise ValueError(own_price_log.below_text(gap))
+                    raise ValueError(own_price_log.below_text(gap, sees("purchase")))
             if value is None:
                 staging.set_own_price(conn, goods_id, [a["id"] for a in accounts], None, now_iso())
             else:
@@ -1133,7 +1151,8 @@ def register(app) -> None:
         else:
             names = {a["id"]: connections.display_name(conn, a["id"]) for a in accounts}
             message = "Своя цена %s · %s (%s)." % (service.own_price_text(value), _names(conn, [goods_id])[0],
-                                                  "; ".join("%s: %s" % (names[a], service.own_price_text(v)) for a, v in each.items()))
+                                                  "; ".join("%s: %s" % (names[a], service.own_price_text(v)) for a, v in each.items())) \
+                if sees("purchase") else "Своя цена %s · %s." % (service.own_price_text(value), _names(conn, [goods_id])[0])
         message += " Пока это черновик: подтвердите изменения, чтобы они попали в фид."
         if _in_place():
             return jsonify(ok=True, message=message, **_state(conn))
@@ -1183,6 +1202,8 @@ def register(app) -> None:
             if not re.fullmatch(r"\d+", text) or not 0 < int(text) <= BULK_RUB_MAX:
                 raise ValueError("Наценка или уценка в рублях: целое число больше 0 и не больше %d ₽." % BULK_RUB_MAX)
             delta = int(text)
+        if base == "purchase":
+            _purchase_base()
         return {"base": base, "unit": unit, "delta": delta if side == "up" else -delta}
 
     def _op_text(op) -> str:
@@ -1247,6 +1268,8 @@ def register(app) -> None:
                     rows = own_bulk.rows(conn, general, offers, purchases, result["set"], gone, float(get_active(conn)[1]["pct_limit"]))
                     for r in rows:
                         r["view"] = away.get(r["goods_id"]) == "view"
+                        if not sees("purchase"):                 # «Закупка» of the window: not even blank-filled for who may not see it
+                            r["purchase"] = None
                     return render_template("catalog_own_bulk.html", rows=rows, shown=BULK_ROWS_SHOWN, below_any=_below_gap(offers, result["set"]) > 0, result=result, op_text=_op_text(op),
                                            plan=own_bulk.fingerprint(result["set"]), positions=len({r["goods_id"] for r in rows}),
                                            gone=len(gone), view=len(away) - len(gone), other=len(other), skips=own_bulk.SKIPS, back=back, own_price_text=service.own_price_text,
@@ -1262,7 +1285,7 @@ def register(app) -> None:
                                                         "новая выгрузка): ничего не записано, посмотрите ещё раз.")
                     gap = _below_gap(offers, result["set"])
                     if gap and form.get("below_ok") != "1":                     # the owner 2026-12-10: below the purchase — asked first
-                        raise ValueError(own_price_log.below_text(gap))
+                        raise ValueError(own_price_log.below_text(gap, sees("purchase")))
                     done.update(result)
                     return result["set"]
 

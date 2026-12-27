@@ -8,8 +8,12 @@ from flask import abort, flash, make_response, redirect, render_template, reques
 from .. import client_brands as cb, client_terms as ct, store, users
 from ..catalog import resolve_brand
 from . import client_catalog as cc, routes_shop
-from .common import author, get_conn, now_iso
+from .common import SUMS_PAGES, author, get_conn, now_iso
 from .data import load_reference
+
+# a client's own % sits on ours: with the client's price it gives the purchase back (2026-12-27) — the tab «Условия» (list and card, its
+# «Бренды клиента» and both saves) is closed to who may not see the purchase, its links too (routes_b2b_clients: the tabs)
+SUMS_PAGES.update({name: "purchase" for name in ("users_clients_page", "users_client_page", "users_client_save", "client_brands_save")})
 
 
 def brand_choices(app, conn, *known) -> list:

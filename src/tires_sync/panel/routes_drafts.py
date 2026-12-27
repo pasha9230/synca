@@ -21,8 +21,12 @@ from .data import load_merged, load_reference
 from ..settings_store import (
     PercentLimitError, StaleDraftError, cancel_draft, confirm_draft, get_active,
 )
-from .common import author, get_conn, local_today, login_required, now, now_iso, remember_page, return_page, review_or_back, safe_path
+from .common import SUMS_PAGES, author, get_conn, local_today, login_required, now, now_iso, remember_page, return_page, review_or_back, safe_path, shows
 from .routes_main import context
+
+# a markup with the sale price (public) gives the purchase back (2026-12-27): the brand card and «Отменить план» are nothing but the %s
+SUMS_PAGES.update({"settings_brand_card": "purchase", "settings_brand_plan_cancel": "purchase"})
+PRICING_WITHOUT_PCT = ("wheel_templates", "wheel_account")      # the forms of /settings/pricing that carry no markup
 from . import service
 
 
@@ -198,6 +202,21 @@ def _brand_journal(conn, brand: str) -> dict:
             "hist_brands": [(b, re.sub(r"^S\d+:", "", b)) for b in brand_history.brands_in_journal(conn)]}
 
 
+PCT_KEYS = ("pricing", "wheel_pricing", "price_overrides", "overrides")     # the draft's fields that hold a markup or an own price
+
+
+def _review_without_pct(review: dict) -> dict:
+    """«Было → станет» of a draft for who may not see the purchase (2026-12-27): a markup or an own price with the sale price (public)
+    gives the purchase back, so the lines and the technical fields that print them go, one line says so; the counts and prices stay."""
+    hidden = len(review["lines"]) - len(review["lines_no_pct"])
+    lines = review["lines_no_pct"] + (["Наценки и свои цены: скрыто строк %d — видны только с правом «Видеть закупку»" % hidden] if hidden else [])
+    risky = ["Есть своя цена ниже закупки или дальше 30 % от цены фида — подробности видны только с правом «Видеть закупку»"] \
+        if review.get("own_risky") else []                 # the confirmation it asks for stays (needs_strong), said without a sum
+    clients = dict(review["clients"], lines=[], out=["клиентов: %d" % len(review["clients"].get("out") or [])] if review["clients"].get("out") else [])
+    return dict(review, lines=lines, own_table=None, own_risky=risky, own_audit=[], clients=clients,
+                diff={k: v for k, v in review["diff"].items() if k not in PCT_KEYS})
+
+
 def _msk_time(moment: str) -> str:
     """A UTC moment of the base as the owner reads it: Moscow, «04.12.2026 15:30»."""
     from datetime import datetime
@@ -288,6 +307,7 @@ def register(app) -> None:
     def settings_brands_page():
         from .. import categories, channels, wheel_templates
         conn = get_conn()
+        pct = shows("purchase")                             # without «Видеть закупку» no markup: tables, wheels %, their history
         wheel_brands = _wheel_brands(conn)
         wheel_settings = staging.effective_raw(conn)
         wheel_rules = wheel_settings.get("wheel_pricing", {})
@@ -300,12 +320,12 @@ def register(app) -> None:
                            "selected": wheel_settings.get("wheel_accounts", {}).get(str(a["id"]), []),
                            "on": categories.wheels_on(conn, a["id"]), "key": channels.avito(a["id"]).replace(":", "-")}
                           for a in connections.list_feed_accounts(conn)]     # every account (2026-12-24); «Диски» is switched per channel
-        return render_template("settings_brands.html", wheel_brands=wheel_brands, wheel_rules=wheel_rules, wheel_accounts=wheel_accounts, wheel_rev=staging.rev(staging.summary(conn)["changes"]),
+        return render_template("settings_brands.html", wheel_brands=wheel_brands, wheel_rules=wheel_rules if pct else {}, wheel_accounts=wheel_accounts, wheel_rev=staging.rev(staging.summary(conn)["changes"]),
                                wheel_templates=wheel_settings.get("wheel_templates") or {}, wheel_template_help=wheel_templates.PLACEHOLDERS,
                                wheel_default_title=wheel_templates.DEFAULT_TITLE, wheel_default_description=wheel_templates.DEFAULT_DESCRIPTION,
-                               raw=get_active(conn)[1], today=local_today().isoformat(), **_brand_journal(conn, request.args.get("hist", "")),
-                               brand_accounts=_brand_accounts(conn),
-                               pricing_tables=[
+                               raw=get_active(conn)[1], today=local_today().isoformat(), **(_brand_journal(conn, request.args.get("hist", "")) if pct else {}),
+                               brand_accounts=_brand_accounts(conn), shows_pct=pct,
+                               pricing_tables=[] if not pct else [
             {"supplier": sp, "rows": service.pricing_table(conn, sp["id"], app.config["UNLOAD_PATH"], load_reference(app.config["REFERENCE_PATH"])),
              "stale": service.supplier_stale_text(conn, sp["id"], app.config["UNLOAD_PATH"]),
              "tochki_off": service.tochki_off_state(conn, sp["id"], app.config["UNLOAD_PATH"])}
@@ -372,6 +392,8 @@ def register(app) -> None:
     def settings_pricing():
         conn = get_conn()
         form = request.form
+        if form.get("scope") not in PRICING_WITHOUT_PCT and not shows("purchase"):
+            abort(403)                                      # every other form sends a markup back (and its page shows none)
         if form.get("scope") == "wheel_templates":
             try:
                 staging.set_wheel_templates(conn, form.get("title", "").strip(), form.get("description", "").replace("\r\n", "\n").strip(), now_iso(), expect=form.get("rev"))
@@ -550,6 +572,8 @@ def register(app) -> None:
         labels = (("/settings/channels/general", "Каналы продаж → Общие настройки"), ("/settings/exclusions", "Исключения"), ("/settings", "Остатки и публикация фида"),
                   ("/mappings", "Сопоставления"))
         back_label = next((label for prefix, label in labels if back_url.startswith(prefix)), "Каталог")
+        if not shows("purchase"):
+            review = _review_without_pct(review)
         return render_template("draft.html", r=review, back_url=back_url, back_label=back_label)
 
     @app.route("/draft/<int:draft_id>/confirm", methods=["POST"])

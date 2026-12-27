@@ -755,6 +755,9 @@ def catalog_item_view(conn, settings, parsed, ref, goods_id, today, money: bool,
             "fields": fields, "ads": ads, "orders": found if orders else None}
 
 
+OWN_HIDDEN = "своя цена от закупки"           # its % is the purchase's (2026-12-27): for who may not see the purchase
+
+
 def own_price_text(value) -> str:
     """{"pct": 12.5} -> «+12,5 % к закупке», {"price": 6990} -> «цена 6 990 ₽»; None -> «по настройкам фида» (the owner 2026-11-03: say what comes back)."""
     if not value:
@@ -1311,6 +1314,9 @@ def _brand_text(key: str) -> str:
     return "%s (поставщик №%s)" % (match.group(2), match.group(1)) if match else key
 
 
+PCT_LINE = re.compile(r"(Процент |Диски [^\n]*: до R17 )")      # the lines of describe_changes that print a markup
+
+
 def describe_changes(raw: dict, changes: dict, offers=None, min_stock=None) -> list:
     lines = _override_lines(raw, changes, offers, min_stock)
     if "enabled" in changes:
@@ -1589,6 +1595,8 @@ def draft_review(conn, draft_id: int, parsed, ref, today: date, now=None, wheel_
                       own_table["summary"]["positions"], plural(own_table["summary"]["positions"], "позиция", "позиции", "позиций"),
                       len(own_table["summary"]["accounts"]), plural(len(own_table["summary"]["accounts"]), "аккаунт", "аккаунта", "аккаунтов"))])
                  + wheel_lines + describe_changes(raw, draft["changes"], parsed.offers, new.min_stock),
+        # the same without a markup or an own price (they give the purchase back with the sale price): for who may not see the purchase
+        "lines_no_pct": [line for line in describe_changes(raw, draft["changes"], parsed.offers, new.min_stock) if not PCT_LINE.match(line)],
         "own_table": own_table,
         "own_audit": own_audit_lines(own_lines, own_table) + wheel_lines,
         "funnel": pair_funnel(parsed, ref, store.load_confirmed_mappings(conn), store.load_brand_map(conn), new,
