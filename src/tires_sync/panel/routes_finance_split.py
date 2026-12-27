@@ -168,15 +168,16 @@ def register(app) -> None:
         start, end, mine = form.get("from", ""), form.get("to", ""), form.get("mine", "").strip()[:40]
         from urllib.parse import urlencode
         back = "/finance/close?" + urlencode({"from": start, "to": end, "mine": mine})
-        found = close_wizard.check(conn, start, end, mine, local_iso()[:10])   # every step again: the page may be old, the form hand-made
-        if found["closed"]:
-            flash("Этот период уже закрыт: второй раз закрывать не нужно.")
-            return redirect(back)
-        if not found["ready"]:
-            flash("Период не закрыт: не все шаги выполнены. " + " ".join(s["text"] for s in found["steps"] if not s["ok"]))
-            return redirect(back)
         try:
-            period_id = fs.close_period(conn, found["start"], found["end"], local_iso(), author())
+            with finance.write_lock(conn):             # what the steps checked is what is closed: nothing is written in between
+                found = close_wizard.check(conn, start, end, mine, local_iso()[:10])   # every step again: the page may be old, the form hand-made
+                if found["closed"]:
+                    flash("Этот период уже закрыт: второй раз закрывать не нужно.")
+                    return redirect(back)
+                if not found["ready"]:
+                    flash("Период не закрыт: не все шаги выполнены. " + " ".join(s["text"] for s in found["steps"] if not s["ok"]))
+                    return redirect(back)
+                period_id = fs.close_period(conn, found["start"], found["end"], local_iso(), author())
             conn.commit()
         except finance.FinanceError as err:
             conn.rollback()

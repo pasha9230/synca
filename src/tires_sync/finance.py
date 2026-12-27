@@ -13,7 +13,10 @@ The other way round, a ticked «Предоплата» never makes a receipt: on
 from __future__ import annotations
 
 import re
+import sqlite3
+from contextlib import contextmanager
 from datetime import date, timedelta
+from functools import wraps
 from typing import List, Optional
 
 from . import orders
@@ -106,6 +109,41 @@ def get_expense(conn, row_id) -> dict:
     return _expense(conn, row_id)
 
 
+# ---- one write at a time ------------------------------------------------------------------------------------------------------------------
+
+@contextmanager
+def write_lock(conn):
+    """The write lock for a check and the write that rests on it (2026-12-27: a correction undone while a period was being counted stayed
+    in its saved result): taken before anything is read, so «the period is open» stays true until the caller commits. Inside a write
+    transaction of the caller nothing is begun. The caller commits; refused — or nothing written — the lock begun here is let go."""
+    if conn.in_transaction:
+        yield
+        return
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+    except sqlite3.OperationalError as err:
+        if "locked" not in str(err):
+            raise
+        raise FinanceError("Сейчас идёт другая запись (например, закрывается период). Ничего не записано — повторите через минуту.") from None
+    before = conn.total_changes
+    try:
+        yield
+    except BaseException:
+        conn.rollback()
+        raise
+    if conn.in_transaction and conn.total_changes == before:
+        conn.rollback()
+
+
+def locked(work):
+    """`work(conn, …)` whole under write_lock."""
+    @wraps(work)
+    def under(conn, *args, **kwargs):
+        with write_lock(conn):
+            return work(conn, *args, **kwargs)
+    return under
+
+
 # ---- closed periods («Раздел прибыли → Закрыть период», finance_split) ------------------------------------------------------------------
 
 def closed_period(conn, day: str) -> Optional[dict]:
@@ -191,6 +229,7 @@ def _expense_text(e: dict, conn=None) -> str:
     return "%s · %s · %s%s%s" % (e["day"], e["article"], _money(e["amount"]), (" · " + e["comment"]) if e["comment"] else "", extra)
 
 
+@locked
 def add_expense(conn, day, article, amount, comment, now: str, author: str, split_to="", payer=None, batch_id=None, wallet="",
                 order=None, file_id=None) -> int:
     row = {"day": check_day(day), "article": check_article(article), "amount": check_amount(amount), "comment": check_comment(comment)}
@@ -210,6 +249,7 @@ def add_expense(conn, day, article, amount, comment, now: str, author: str, spli
 KEEP = object()
 
 
+@locked
 def update_expense(conn, row_id, day, article, amount, comment, now: str, author: str, split_to=None, payer=None, wallet=None,
                    order=KEEP, file_id=KEEP) -> bool:
     """`split_to` / `payer` / `wallet` None, `order` / `file_id` KEEP: kept as they are (a form without the columns). A wallet given
@@ -234,6 +274,7 @@ def update_expense(conn, row_id, day, article, amount, comment, now: str, author
     return True
 
 
+@locked
 def delete_expense(conn, row_id, now: str, author: str) -> None:
     old = _expense(conn, row_id)
     check_open(conn, old["day"])
@@ -375,6 +416,7 @@ def sync_order(conn, order_id: int, now: str, author: str, add_paid: bool = True
     return {"changed": changed, "own": not ours and total > 0 and abs(had - total) >= CENT, "full": full}
 
 
+@locked
 def add_receipt(conn, day, receiver, amount, order, comment, now: str, author: str, staff: set, names, add_paid: bool = True) -> dict:
     """A row of «Получено на карту»; with an order, its card follows (sync_order). `staff`: the logins that may be named as receiver;
     `names(login)`: how a person is shown. Saved by the caller."""
@@ -395,6 +437,7 @@ def add_receipt(conn, day, receiver, amount, order, comment, now: str, author: s
     return result
 
 
+@locked
 def update_receipt(conn, row_id, day, receiver, amount, order, comment, now: str, author: str, staff: set, names) -> dict:
     old = _receipt(conn, row_id)
     receiver = str(receiver or "").strip()
@@ -422,6 +465,7 @@ def update_receipt(conn, row_id, day, receiver, amount, order, comment, now: str
     return result
 
 
+@locked
 def delete_receipt(conn, row_id, now: str, author: str, names) -> None:
     """Soft: the row stays with deleted_at. The order's sum follows (sync_order); «Оплачено» of its comment stays (nothing is erased)."""
     old = _receipt(conn, row_id)

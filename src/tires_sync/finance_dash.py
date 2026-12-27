@@ -667,16 +667,21 @@ def _brands_word(n: int) -> str:
 
 # ---- the page --------------------------------------------------------------------------------------------------------------------------------
 
-def _point_fees(conn, start: str, end: str, point: str = "", f: Optional[dict] = None) -> Tuple[float, int]:
+def _point_fees(conn, start: str, end: str, point: str = "", f: Optional[dict] = None, shift: Optional[Dict[str, float]] = None) -> Tuple[float, int]:
     """What the points are owed for the days by the rule of their income (order_report.build) and the tyres of that report (the report of
-    `facts` again when it is of the same days and no point is chosen)."""
+    `facts` again when it is of the same days and no point is chosen). The days of a closed period — as they were closed, what was accrued
+    since — on the day of its correction (finance_split.points_shift, `shift`: counted already): the same sum as «Начислено точкам». One
+    point: by the ledger of today, the saved count knows no points."""
     from . import order_report
     point = point if point and point != NONE else ""
     if f is not None and not point and f.get("span") == (start, end):
         report = f["report"]
     else:
         report = order_report.build(conn, start, end, point=point)
-    return report["total"]["fee"], report["total"]["pieces"]
+    if point:
+        return report["total"]["fee"], report["total"]["pieces"]
+    shift = finance_split.points_shift(conn, start, end) if shift is None else shift
+    return round(report["total"]["fee"] + sum(v for day, v in shift.items() if start <= day <= end), 2), report["total"]["pieces"]
 
 
 def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chosen: Optional[Dict[str, str]] = None,
@@ -696,8 +701,9 @@ def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chose
     # the signals always weigh the period right before (signals: «Авито на шину» against the tyres of previous()), whatever the cards compare
     avito_sig = avito_old if (p_start, p_end) == (pb_start, pb_end) else avito_with_expenses(f, pb_start, pb_end, avito_spend(conn, pb_start, pb_end))
     point = chosen.get("point", "") if set(chosen) <= {"point"} else None
-    fees_now = _point_fees(conn, start, end, point) if point is not None else (None, None)
-    fees_old = _point_fees(conn, p_start, p_end, point) if point is not None else (None, None)
+    shift = finance_split.points_shift(conn, min(p_start, start), end) if point == "" else {}
+    fees_now = _point_fees(conn, start, end, point, shift=shift) if point is not None else (None, None)
+    fees_old = _point_fees(conn, p_start, p_end, point, shift=shift) if point is not None else (None, None)
     now = summary(f, start, end, chosen, avito_now, *fees_now)
     before = summary(f, p_start, p_end, chosen, avito_old, *fees_old)
     terms, terms_accounts = None, {}
@@ -721,6 +727,7 @@ def dashboard(conn, kind: str, today: str, start: str = "", end: str = "", chose
     if visual:
         from . import finance_dash_charts
         out["charts"] = finance_dash_charts.build(conn, f, out, today)
+        out["points_apart"] = finance_split.points_apart(conn, start, end, shift)
     return out
 
 
