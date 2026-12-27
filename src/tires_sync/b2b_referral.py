@@ -18,7 +18,7 @@ import re
 import sqlite3
 from typing import Dict, List, Optional
 
-from . import store, users
+from . import form_once, store, users
 
 SETTINGS_KEY = "b2b_referral"
 # the owner 2026-12-08 (answer 2 and the coordinator: «Флагман» 250 ₽ approved); the threshold of «Флагман» — as its program's (72 tyres)
@@ -104,10 +104,11 @@ def tier_info(s: dict, code: str) -> dict:
 # ---- who may hand over ------------------------------------------------------------------------------------------------------------
 
 def may_hand(conn, login: str) -> bool:
-    """The client may «Передать клиента»: the programs are switched on AND «Передаёт клиентов» is on in its card (the owner 2026-12-10;
-    before, 2026-12-09, every client while the programs were on)."""
+    """The client may «Передать клиента»: «Передаёт клиентов» is on in its card — the switch alone gives the section (the owner 2026-12-26:
+    «включён тумблер, а в кабинете ничего»; before, the switch of «B2B → Программы» had to be on too). The bonus of a tyre is the levels'
+    of «B2B → Передачи», unchanged."""
     from . import b2b_program
-    return b2b_program.enabled(conn) and b2b_program.models(conn, login)["hands"]
+    return bool(b2b_program.models(conn, login)["hands"])
 
 
 # ---- the handoffs -------------------------------------------------------------------------------------------------------------------
@@ -333,8 +334,9 @@ def pay(conn, login: str, form, now: str, author: str, today: str = "") -> float
     raw = str(form.get("amount") or "").strip().replace(" ", "")
     if conn.in_transaction:
         conn.commit()
-    conn.execute("BEGIN IMMEDIATE")                             # two presses: never paid twice
+    conn.execute("BEGIN IMMEDIATE")                             # never more than owed
     try:
+        form_once.take(conn, form_once.of(form), now)    # a double press of a part of the sum: the key of the form
         return _pay(conn, login, month, raw, form, now, author, today)
     except Exception:
         conn.rollback()

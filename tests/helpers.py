@@ -95,6 +95,22 @@ def no_chat_script(html: str) -> str:
     return CHAT_SCRIPT.sub("", html)
 
 
+CATALOG_SCRIPT = _re.compile(r'<script src="/static/shop_catalog\.js(?:\?[^"]*)?" defer></script>')
+
+
+def no_catalog_script(html: str) -> str:
+    """The catalog of the client without its own file (the quantity and the sum of «В корзину», 2026-12-26): at most one tag, of our /static,
+    by this very name — any other script stays in the page and is seen by the test."""
+    assert len(CATALOG_SCRIPT.findall(html)) <= 1
+    return CATALOG_SCRIPT.sub("", html)
+
+
+def own_script_csp(csp: str) -> bool:
+    """The scripts of the catalog: our own files only — never inline, eval, a host or a scheme; the rest of the frame as strict as before."""
+    script = _re.search(r"script-src ([^;]*)", no_chat_csp(csp))
+    return bool(script) and script.group(1).split() == ["'self'"] and "default-src 'none'" in csp
+
+
 def no_chat_csp(csp: str) -> str:
     """The CSP without what the chat's tag adds: its nonce in script-src, and script-src / connect-src 'self' when nothing else is left.
     Whatever is in script-src is only 'self' or a nonce: never 'unsafe-inline', 'unsafe-eval', a host or a scheme."""

@@ -16,8 +16,8 @@ import secrets
 
 from flask import abort, current_app, flash, redirect, request
 
-from .. import b2b_methods, b2b_program, b2b_referral, order_manager as mgr, order_report, orders, point_log, point_payouts
-from .common import author, current_user, get_conn
+from .. import b2b_look, b2b_methods, b2b_program, b2b_referral, form_once, order_manager as mgr, order_report, orders, point_log, point_payouts
+from .common import author, current_user, get_conn, now_iso, once_answer
 from .routes_orders import local_iso
 
 ISSUE_TABS = {"moving": "Едут", "here": "На точке", "issued": "Выдано", "oth": "На ОТХ", "return": "Вернуть поставщику"}
@@ -40,16 +40,44 @@ def income_tabs(conn, login: str) -> dict:
     return out
 
 
+def nav_front(conn, login: str) -> list:
+    """The sections of the ways of work, right after «Каталог» (the owner 2026-12-26): «Выдача» («Пункт B2B-партнёра») and «Передать
+    клиента» («Передаёт клиентов») — each switch of the card gives its section at once."""
+    items = []
+    if b2b_methods.issues(conn, login):
+        items.append({"href": "/shop/issue", "icon": "box-down", "label": "Выдача", "tour": "issue"})
+    if b2b_referral.may_hand(conn, login):
+        items.append({"href": "/shop/refer", "icon": "send", "label": "Передать клиента", "tour": "refer"})
+    return items
+
+
 def nav_extra(conn, login: str) -> list:
-    """The items of the client's menu (_shop_nav.html `shop_nav_extra`): «Выдача» and «Доход» when they are on."""
+    """The items at the end of the client's menu (_shop_nav.html `shop_nav_extra`): «Диски» and «Доход» when they are on."""
     items = []
     from .. import b2b_wheels
     if b2b_wheels.on(conn):                                  # «Диски» (2026-12-17): the cell of «Категории товаров» on
         items.append({"href": "/shop/wheels", "icon": "tire", "label": "Диски", "tour": "wheels"})
-    if b2b_methods.issues(conn, login):
-        items.append({"href": "/shop/issue", "icon": "box-down", "label": "Выдача", "tour": "issue"})
     if income_tabs(conn, login):
         items.append({"href": "/shop/income", "icon": "chart", "label": "Доход", "tour": "income"})
+    return items
+
+
+def nav_items(conn, user: dict) -> list:
+    """Every section of the client's menu in the default order (_shop_nav.html draws them, /shop/look orders them): href, icon, label, the
+    prefixes that make it current, `bar` (on the phone's bar), `count` (the name of the digit the frame gives), `tour`. «Выдача» and
+    «Передать клиента» right after «Каталог» (the owner 2026-12-26); «Мои точки» of the owner of a company before the last item, as the
+    menu always had it."""
+    login = user["login"]
+    items = [{"href": "/shop", "icon": "tire", "label": "Каталог", "exact": True, "bar": True, "tour": "nav-catalog"}] + nav_front(conn, login) + [
+        {"href": "/shop/cart", "icon": "cart", "label": "Корзина", "bar": True, "count": "cart", "tour": "cart"},
+        {"href": "/shop/orders", "icon": "clipboard", "label": "Мои заказы", "bar": True, "count": "orders", "count_title": "Заказы в работе"},
+        {"href": "/shop/shares", "icon": "send", "label": "Мои подборки", "also": ("/shop/share/",), "tour": "shares"},
+        {"href": "/shop/requests", "icon": "inbox", "label": "Заявки покупателей", "count": "requests", "tour": "requests"},
+        {"href": "/shop/calc", "icon": "sliders", "label": "Калькулятор", "tour": "calc"},
+        {"href": "/whats-new", "icon": "sparkle", "label": "Что нового", "bar": True, "dot": True},
+        {"href": "/shop/profile", "icon": "user", "label": "Личный кабинет", "bar": True, "also": ("/account", "/shop/prices")}] + nav_extra(conn, login)
+    if (user.get("b2b_group") or {}).get("kind") == "owner":
+        items = items[:-1] + [{"href": "/shop/company", "icon": "clipboard", "label": "Мои точки"}] + items[-1:]
     return items
 
 
@@ -123,10 +151,58 @@ def register(app) -> None:
             user = current_user()
             if not user or user.get("role") != "client":
                 return {}
-            return {"shop_nav_extra": nav_extra(get_conn(), user["login"])}
+            conn = get_conn()
+            front = nav_front(conn, user["login"])
+            return {"shop_nav_extra": nav_extra(conn, user["login"]), "shop_nav_front": front,
+                    "shop_may_refer": any(it["href"] == "/shop/refer" for it in front),
+                    "shop_nav": b2b_look.arrange(nav_items(conn, user), b2b_look.order(conn, user["login"])),
+                    "shop_look": b2b_look.look(conn, user["login"])}
         except Exception:                                    # noqa: BLE001 - a menu item never breaks a page
             current_app.logger.exception("the client's menu items")
             return {}
+
+    @app.route("/shop/refer")
+    def shop_refer_page():
+        """«Передать клиента» (the owner 2026-12-26): its own section — the form, the client's handoffs and its bonuses. The form is the one
+        of «Личный кабинет» (routes_shop.shop_profile_save, part «referral»), back here."""
+        conn, login = get_conn(), current_user()["login"]
+        handed = b2b_referral.listing(conn, login=login, limit=30)
+        may = b2b_referral.may_hand(conn, login)
+        if not may and not handed:
+            abort(404)
+        return _page("shop_refer.html", conn, login, referral={"may": may, "list": handed, "totals": b2b_referral.totals(conn, login)})
+
+    @app.route("/shop/look")
+    def shop_look_page():
+        """⚙ «Вид кабинета» (the owner 2026-12-26): the style and the order of the menu of this cabinet, kept on the server (b2b_look)."""
+        conn, user = get_conn(), current_user()
+        shown = b2b_look.arrange(nav_items(conn, user), b2b_look.order(conn, user["login"]))
+        return _page("shop_look.html", conn, user["login"], looks=b2b_look.choices(conn, user["login"]), menu=shown,
+                     changed=bool(b2b_look.order(conn, user["login"])) or b2b_look.look(conn, user["login"]) != b2b_look.DEFAULT)
+
+    @app.route("/shop/look", methods=["POST"])
+    def shop_look_save():
+        """The style (`look`), one step of a section (`move` = href, `step` = up/down) or «Вернуть как было» (`reset`) — of the cabinet the
+        page runs as (its own login; nothing in the form names another client)."""
+        conn, user = get_conn(), current_user()
+        login, stamp, who = user["login"], now_iso(), author()
+        if request.form.get("reset"):
+            if b2b_look.reset(conn, login, stamp, who):
+                flash("Вид кабинета — как было: «%s», разделы по умолчанию." % b2b_look.NAMES[b2b_look.DEFAULT], "ok")
+        elif request.form.get("move"):
+            menu = b2b_look.arrange(nav_items(conn, user), b2b_look.order(conn, login))
+            shown, labels = [it["href"] for it in menu], {it["href"]: it["label"] for it in menu}
+            if b2b_look.move(conn, login, shown, request.form.get("move", ""), -1 if request.form.get("step") == "up" else 1, stamp, who,
+                             label=labels.get(request.form.get("move", ""), "")):
+                flash("Порядок разделов сохранён.", "ok")
+        elif request.form.get("look"):
+            key = request.form.get("look", "")
+            if key not in b2b_look.NAMES:
+                abort(400)
+            if b2b_look.set_look(conn, login, key, stamp, who):
+                flash("Стиль «%s» сохранён." % b2b_look.NAMES[key], "ok")
+        anchor = "#menu" if request.form.get("move") else ""
+        return redirect("/shop/look" + anchor)
 
     @app.route("/shop/issue")
     def shop_issue_page():
@@ -213,12 +289,17 @@ def register(app) -> None:
             except ValueError:
                 raise point_payouts.PayoutError("Сумма: нужно число.")
             from .. import b2b_cash
+            form_once.check(conn, form_once.of(request.form))          # a repeat of the whole sum: said so, not «Больше, чем наличных»
             held = b2b_cash.owed_of(conn, login)
             if held is None or amount > held["due"] + 0.005:
                 raise point_payouts.PayoutError("Больше, чем наличных у вас: %s ₽." % ("%.2f" % (held["due"] if held else 0)).replace(".00", ""))
-            done = point_cash.add(conn, pid, request.form.get("day", ""), amount, request.form.get("comment", ""), local_iso(), author())
+            done = point_cash.add(conn, pid, request.form.get("day", ""), amount, request.form.get("comment", ""), local_iso(), author(),
+                                  once=form_once.of(request.form))
             conn.commit()
             flash("Записано: оставили себе %s ₽ из наличных." % ("%.2f" % done["amount"]).replace(".00", ""), "ok")
+        except form_once.Repeated as err:
+            conn.rollback()
+            once_answer(err)
         except point_payouts.PayoutError as err:
             conn.rollback()
             flash(str(err), "error")

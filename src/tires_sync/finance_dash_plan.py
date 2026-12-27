@@ -108,6 +108,13 @@ def save_plan(conn, month: str, form: Dict[str, str], now: str, author: str) -> 
     return new
 
 
+def without_net(text: str) -> str:
+    """A record of the journal without the sums of the net profit («Чистая прибыль: было → стало» is one of its parts)."""
+    head, _, rest = text.partition(": ")
+    parts = ["Чистая прибыль: изменена" if p.startswith("Чистая прибыль: ") else p for p in rest.split("; ")]
+    return head + ": " + "; ".join(parts) if rest else text
+
+
 def journal(conn, limit: int = 50) -> List[dict]:
     return [{"at": r[0], "author": r[1], "text": r[2]} for r in conn.execute(
         "SELECT at, author, text FROM finance_event WHERE kind = ? ORDER BY id DESC LIMIT ?", (EVENT_KIND, limit))]

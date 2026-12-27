@@ -43,6 +43,7 @@ LIMIT_MAX = 50
 TEXT_MAX = 1000
 BUTTONS_MAX = 24                       # options of one question (radii, widths, profiles)
 TTL = timedelta(minutes=10)
+CO_KEEP = timedelta(hours=6)           # a greeting keeps the checkout only this long after its last step; older — left, the start
 SEASON_WORDS = {"winter": "Зимние", "summer": "Летние", "all": "Всесезонные"}
 MANAGER = ("Это подскажет менеджер: сроки, оплату, доставку и гарантию он уточнит сам. Нажмите «Позвоните мне» — "
            "он свяжется с вами.")
@@ -53,7 +54,23 @@ MENU = [[MENU_PICK], [MENU_ORDERS, MENU_CONTACT]]           # the buttons always
 MENU_DATA = {"pick": MENU_PICK, "orders": MENU_ORDERS, "contact": MENU_CONTACT}
 GREETING = ("Здравствуйте! Я помогу подобрать шины из наличия и оформить заказ. Нажмите «Подобрать шины» внизу "
             "или сразу напишите размер, например «205/55 R16 зима».")
-CONTACT = ("Напишите вопрос прямо сюда — менеджер ответит в этом чате. Или нажмите «Позвоните мне», и менеджер перезвонит.")
+
+
+def contact_text(conn) -> str:
+    """«Связаться»: «менеджер ответит в этом чате» only while the questions go to him (the switch «ask»); else the call (the map 2026-12-26)."""
+    from . import bot_setup
+    return bot_setup.text(conn, "contact" if bot_setup.on(conn, "ask") else "contact_call")
+
+
+def pick_label(conn) -> str:
+    """The button that starts a choice now: «Каталог» with the catalog on, else «Подобрать шины»."""
+    from . import bot_catalog
+    return bot_catalog.M_CAT if bot_catalog.on(conn) else MENU_PICK
+
+
+def pick_hint(conn) -> str:
+    return "Нажмите «%s»" % pick_label(conn)
+
 
 Out = dict
 
@@ -318,7 +335,10 @@ def handle(conn, transport: str, chat_id: str, event: dict, now: str, load: Load
     text = " ".join(str(event.get("text") or "").split())[:TEXT_MAX]
     data = str(event.get("data") or "")[:64]
     phone = clients.normalize(event.get("phone") or "") if event.get("phone") else ""
-    shown = text or ("[кнопка] " + str(event.get("label") or data) if data else "") or ("[номер телефона] " + clients.display(phone) if phone else "")
+    photo = str(event.get("photo") or "")[:300]
+    caption = " ".join(str(event.get("caption") or "").split())[:TEXT_MAX]
+    shown = text or ("[кнопка] " + str(event.get("label") or data) if data else "") or ("[номер телефона] " + clients.display(phone) if phone else "") \
+        or (("[фото] " + caption).strip() if photo else "")
     note(conn, d["id"], "in", shown or "[сообщение без текста]", now)
     conn.commit()                                     # the message is kept whatever the answer does
     try:
@@ -328,6 +348,8 @@ def handle(conn, transport: str, chat_id: str, event: dict, now: str, load: Load
             out = _button(conn, d, data, now, load)
         elif text:
             out = _text(conn, d, text, now, load)
+        elif photo:
+            out = _photo(conn, d, photo, caption, now)
         else:
             out = [{"text": "Я понимаю только текст. " + HELP}]
     except Exception:
@@ -335,9 +357,25 @@ def handle(conn, transport: str, chat_id: str, event: dict, now: str, load: Load
         log.exception("the bot failed on a message")
         out = [{"text": "Не получилось ответить. Попробуйте ещё раз или нажмите «Позвоните мне».", "buttons": [[("Позвоните мне", "call")]]}]
     _dress(conn, d, event, out)
+    if d["state"].get("co"):
+        d["state"]["co_at"] = now                        # the last step of the checkout (a greeting keeps it only CO_KEEP after)
+    else:
+        d["state"].pop("co_at", None)
     _save(conn, d, now)
     conn.commit()
     return d, out
+
+
+def _photo(conn, d, file_id: str, caption: str, now: str) -> List[Out]:
+    """A photo of the buyer (Telegram): to the manager as a question (bot_ask 'photo', with «Ответить») while «photos» and «ask» are on;
+    else as before — the bot reads text only."""
+    from . import bot_ask, bot_setup
+    d["state"].pop("ask", None)
+    order_id = int(d["state"].pop("ask_order", 0) or 0)
+    if not (bot_setup.on(conn, "photos") and bot_setup.on(conn, "ask")):
+        return [{"text": "Я понимаю только текст. " + HELP}]
+    bot_ask.queue(conn, d, (("По заказу №%d: " % order_id) if order_id else "") + caption, now, kind="photo", ref=order_id, file=file_id)
+    return [{"text": bot_setup.text(conn, "ask_done"), "menu": True}]
 
 
 def _dress(conn, d, event, out: List[Out]) -> None:
@@ -477,7 +515,7 @@ def _menu(conn, d, code, now, load) -> List[Out]:
         state["ask"] = 1
     if bot_catalog.on(conn):
         return bot_catalog.contact(conn, d)
-    return [{"text": CONTACT, "buttons": [[("Позвоните мне", "call")]]}]
+    return [{"text": contact_text(conn), "buttons": [[("Позвоните мне", "call")]]}]
 
 
 def _cat_menu(conn, d, code, now, load) -> List[Out]:
@@ -498,6 +536,44 @@ def _cat_menu(conn, d, code, now, load) -> List[Out]:
 
 
 COMMANDS = {"/zakazy": "orders", "/vopros": "contact"}
+
+
+def _command(text: str) -> str:
+    """«/zakazy», «/zakazy@имя_бота» → «/zakazy»; '' — not a command."""
+    word = text.strip().lower()
+    return word.split("@", 1)[0] if word.startswith("/") and " " not in word else ""
+
+
+def _addresses(conn) -> List[Out]:
+    """/adresa: the texts of «Ответы без менеджера» when on, else the points with their addresses as the checkout shows them."""
+    from . import bot_order, bot_setup
+    if bot_setup.on(conn, "faq"):
+        return [{"text": _faq_text(conn, "points"), "menu": True}]
+    found = bot_order.points(conn)
+    if not found:
+        return [{"text": bot_setup.text(conn, "points_none"), "buttons": [[("Позвоните мне", "call")]]}]
+    return [{"text": bot_setup.text(conn, "points_head") + "\n" + "\n".join("• " + bot_order._point_line(p) for p in found), "menu": True}]
+
+
+def _keeps_checkout(state: dict, text: str, now: str) -> bool:
+    """A greeting proper during a live checkout of an order (its last step within CO_KEEP): the checkout stays. «Меню», «начать»,
+    «старт», /start, the request of a partner and a checkout left long ago — the start, as before."""
+    co = state.get("co") or {}
+    if not co.get("step") or co.get("flow") == "partner" or not bot_parse.is_greeting(text):
+        return False
+    try:
+        at = datetime.fromisoformat(str(state.get("co_at") or "")[:19])
+        return datetime.fromisoformat(now[:19]) - at <= CO_KEEP
+    except ValueError:
+        return False
+
+
+def _co_hello(conn, d) -> List[Out]:
+    """A greeting in the middle of the checkout: the checkout stays (the map 2026-12-26), «Отменить» to leave it."""
+    from . import bot_order, bot_setup
+    return [{"text": bot_setup.text(conn, "co_hello"), "buttons": [bot_order.cancel_row()]}]
+
+
 NO_SIZE = re.compile(r"не\s+знаю\s+(?:какой\s+|свой\s+)?размер|(?:где|как)\s+(?:посмотреть|узнать|найти)\s+(?:свой\s+)?размер", re.IGNORECASE)
 
 
@@ -512,7 +588,10 @@ def _text(conn, d, text, now, load) -> List[Out]:
     state = d["state"]
     missed = int(state.pop("miss", 0) or 0)
     asking = state.pop("ask", None)
+    asked_order = int(state.pop("ask_order", 0) or 0)          # «Мои заказы → Вопрос №…»: the question carries the order
     if bot_parse.is_hello(text):
+        if _keeps_checkout(state, text, now):                # a greeting during a live checkout: it stays
+            return _co_hello(conn, d)
         return _start(conn, d, text, now, load)
     from . import bot_contacts
     if bot_setup.on(conn, "contacts") and bot_contacts.FORGET.search(text):     # «удалите мои данные»: a task to the people of the requests
@@ -526,13 +605,17 @@ def _text(conn, d, text, now, load) -> List[Out]:
         cat_word = bot_catalog.menu_word(text)
         if cat_word:
             return _cat_menu(conn, d, cat_word, now, load)
-    word = _menu_word(text) or (COMMANDS.get(text.strip().lower(), "") if bot_setup.on(conn, "faq") or bot_setup.on(conn, "ask") else "")
+    command = _command(text)
+    word = _menu_word(text) or COMMANDS.get(command, "")       # the commands work whatever the switches (the map 2026-12-26)
     if word:
         return _menu(conn, d, word, now, load)
-    if text.strip().lower() == "/adresa" and bot_setup.on(conn, "faq"):
-        return [{"text": _faq_text(conn, "points"), "menu": True}]
+    if command == "/adresa":
+        return _addresses(conn)
     if asking and bot_setup.on(conn, "ask"):                 # after «Связаться» / two misses: this text is the question
-        bot_ask.queue(conn, d, text, now)
+        if asked_order:
+            bot_ask.queue(conn, d, "По заказу №%d: %s" % (asked_order, text), now, ref=asked_order)
+        else:
+            bot_ask.queue(conn, d, text, now)
         return [{"text": bot_setup.text(conn, "ask_done"), "menu": True}]
     co = state.get("co") or {}
     step = co.get("step")
@@ -541,6 +624,9 @@ def _text(conn, d, text, now, load) -> List[Out]:
     if step == "paddr" and not bot_parse.size(text):
         return bot_partner.take_address(conn, d, text)
     if step == "qty_other":
+        sized = bot_parse.size(text)
+        if sized.get("width") and sized.get("profile"):         # a size is not a wrong number: asked again
+            return [{"text": bot_setup.text(conn, "qty_size"), "buttons": [bot_order.cancel_row()]}]
         return bot_order.quantity(conn, d, text, _items(conn, load, now), now)
     if step == "name" and not bot_parse.size(text):
         return bot_order.take_name(conn, d, text, _items(conn, load, now))
@@ -553,7 +639,7 @@ def _text(conn, d, text, now, load) -> List[Out]:
     if state.get("pending") and bot_parse.is_phone(text):
         found = clients.normalize(text)
         if found:
-            return _phone(conn, d, found, now, load)
+            return _phone(conn, d, found, now, load, how="typed")
     got = bot_parse.parse(text)
     if bot_setup.on(conn, "faq"):
         answered = _faq(conn, d, text, got, now, load)
@@ -563,6 +649,8 @@ def _text(conn, d, text, now, load) -> List[Out]:
         return [{"text": MANAGER, "buttons": [[("Позвоните мне", "call")]]}]
     if bot_parse.is_phone(text):
         found = clients.normalize(text)
+        if found and _needs_consent(conn, d, found):          # the contacts on: the consent first, the number is not kept yet
+            return _consent_ask(conn, d, {"kind": "keep"})
         if found:
             d["phone"] = found
             return [{"text": "Номер %s записал. Если нужен звонок менеджера, нажмите «Позвоните мне»." % clients.display(found),
@@ -601,6 +689,7 @@ def _button(conn, d, data, now, load) -> List[Out]:
     from . import bot_order, bot_partner
     state = d["state"]
     state.pop("ask", None)
+    state.pop("ask_order", None)
     state.pop("miss", None)
     q = state.setdefault("q", {})
     code, _sep, value = data.partition(":")
@@ -624,12 +713,20 @@ def _button(conn, d, data, now, load) -> List[Out]:
         return bot_order.cancel(d)
     if code == "ok" and value:
         return bot_order.confirm(conn, d, value, _items(conn, load, now), now)
+    if code == "ed" and co.get("step") == "confirm":
+        return bot_order.edit(conn, d, value, _items(conn, load, now))
+    if code == "oq":
+        return bot_order.order_question(conn, d, value)
+    if code in ("ox", "oxy"):
+        return bot_order.cancel_ask(conn, d, value, code == "oxy", now)
+    if code == "oxn":
+        return bot_order.mine(conn, d)
     if code == "q" and co.get("step") in ("qty", "qty_other"):
         return bot_order.quantity(conn, d, value, _items(conn, load, now), now)
     if code == "p" and co.get("step") == "point":
-        return bot_order.pick_point(conn, d, value)
+        return bot_order.pick_point(conn, d, value, _items(conn, load, now))
     if code == "dl" and co.get("step") == "how" and value in ("pick", "ship"):
-        return bot_order.how(conn, d, value)
+        return bot_order.how(conn, d, value, _items(conn, load, now))
     if code == "z" and co.get("step") == "zone":
         return bot_order.pick_zone(conn, d, value, _items(conn, load, now))
     if code == "mt" and co.get("step") == "mount" and value in ("0", "1"):
@@ -674,25 +771,49 @@ def _button(conn, d, data, now, load) -> List[Out]:
         q["studs"] = "any" if value == "any" else value == "1"
         state["offset"] = 0
         return _search(_items(conn, load, now), state, conn=conn)
-    return [{"text": "Эта кнопка устарела. Нажмите «Подобрать шины» или напишите размер.", "menu": True}]
+    return [{"text": "Эта кнопка устарела. %s или напишите размер." % pick_hint(conn), "menu": True}]
+
+
+def _needs_consent(conn, d, phone: str = "") -> bool:
+    """The contacts «as in other bots» on (Telegram) and no consent of the current version for this number: asked before it is kept,
+    with the text and the rule of the checkout (bot_contacts.ask_phone)."""
+    from . import bot_contacts
+    if not bot_contacts.on(conn, d):
+        return False
+    return not bot_contacts.has_consent(conn, dict(d, phone=phone or d.get("phone") or ""))
+
+
+def _consent_ask(conn, d, action: dict) -> List[Out]:
+    from . import bot_setup
+    d["state"]["pending"] = action
+    return [{"text": bot_setup.text(conn, "contact_ask"), "ask_phone": True, "consent": True}]
 
 
 def _ask_or_do(conn, d, action: dict, now, load) -> List[Out]:
+    if _needs_consent(conn, d):
+        return _consent_ask(conn, d, action)
     if d["phone"]:
         return _do(conn, d, action, now, load)
     d["state"]["pending"] = action
     return [{"text": ASK_PHONE, "ask_phone": True}]
 
 
-def _phone(conn, d, phone, now, load) -> List[Out]:
+def _phone(conn, d, phone, now, load, how: str = "contact") -> List[Out]:
     from . import bot_order
     if (d["state"].get("co") or {}).get("step") in ("phone", "foreign", "known"):   # a contact on «номер другого человека?» / «всё верно?» — as on «phone»
         d["state"]["co"].pop("phone_wait", None)
         return bot_order.take_phone(conn, d, phone, _items(conn, load, now), how="contact", own=d.get("contact_own"), now=now)
     if not phone:
         return [{"text": "Не похоже на номер телефона. " + ASK_PHONE, "ask_phone": True}]
+    if _needs_consent(conn, d, phone):
+        if not d["state"].get("pending"):                    # a number sent unasked: the consent first, the number not kept
+            return _consent_ask(conn, d, {"kind": "keep"})
+        from . import bot_contacts                           # sent after the text of the consent: as in the checkout, the consent
+        bot_contacts.record(conn, d, phone, "contact_other" if how == "contact" and d.get("contact_own") is False else how, now)
     d["phone"] = phone
     action = d["state"].pop("pending", None)
+    if action and action.get("kind") == "keep":
+        action = None
     if not action:
         return [{"text": "Номер %s записал. Если нужен звонок менеджера, нажмите «Позвоните мне»." % clients.display(phone), "remove_kb": True,
                  "buttons": [[("Позвоните мне", "call")]]}]

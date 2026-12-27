@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from flask import abort, flash, redirect, render_template, request, session
 
-from .. import client_terms, login_policy, order_points as points, roles, store, users, users_admin
-from .common import author, can_post, current_user, drop_session, end_as_point, get_conn, login_blocked, login_failed, now_iso
+from .. import b2b_groups, b2b_methods, client_terms, login_policy, order_points as points, roles, store, users, users_admin
+from .common import author, can_post, current_user, drop_session, end_as_point, get_conn, login_blocked, login_failed, now_iso, role_names
 
 
 def _user_field(message: str) -> str:
@@ -73,10 +73,11 @@ def register(app) -> None:
                                summary={"active": sum(u["active"] for u in alive), "off": sum(not u["active"] for u in alive), "invites": len(invites)},
                                now=now, restore_until=users_admin.restore_until, invites=invites,
                                points={p["id"]: p["name"] for p in points.list_points(conn)}, roles=roles.choices(conn),
-                               builtin_roles=users.ROLES, sections=users.SECTIONS,
+                               builtin_roles=role_names(), sections=users.SECTIONS,
                                rights=users.RIGHTS, matrix=users.MATRIX, link=session.pop("invite_link", None) if not typed else None,
                                invite_rows=rows_of(brand_choices(app, conn), client_terms.active_ours(conn), {}, typed, "c_") if tab == "invites" else [],
-                               invite_typed=bool(typed), invite_form=typed, invite_wh=_typed_wh(typed, "c_", client_terms.WAREHOUSES_DEFAULT), describe=client_terms.describe, wh_text=client_terms.warehouses_text, shop_resp=_shop_resp(conn),
+                               invite_typed=bool(typed), invite_form=typed, b2b_choices=b2b_groups.invite_choices(conn) if tab == "invites" else [],
+                               b2b_ways=b2b_methods.METHODS, invite_words=lambda text: b2b_groups.invite_words(conn, text), invite_wh=_typed_wh(typed, "c_", client_terms.WAREHOUSES_DEFAULT), describe=client_terms.describe, wh_text=client_terms.warehouses_text, shop_resp=_shop_resp(conn),
                                main_name=users.main_name(conn), main_login=app.config["AUTHOR"], sheet_labels=_sheet_labels(conn), unsigned=users.UNSIGNED,
                                resets=users.list_login_resets(conn, now), reset_link=session.pop("reset_link", None) if not typed else None), status
 
@@ -132,8 +133,9 @@ def register(app) -> None:
         role, f = request.form.get("role", ""), request.form
         try:
             terms = client_terms.invite_terms(parse_form(f, "c_"), client_terms.parse_warehouses(f, "c_")) if role == "client" else ""
-            token = users.create_invite(conn, role, _point(f.get("point_id")), f.get("display_name", ""), now_iso(), author(), terms)
-        except client_terms.TermsError as err:                   # the form comes back with what was typed, the message under its field
+            setup = b2b_groups.invite_setup(conn, f, now_iso(), author()) if role == "client" else ""     # company, point, ways of work
+            token = users.create_invite(conn, role, _point(f.get("point_id")), f.get("display_name", ""), now_iso(), author(), terms, setup)
+        except (client_terms.TermsError, b2b_groups.GroupError) as err:     # the form comes back with what was typed, the message under its field
             flash(str(err), "field:" + err.field if err.field else "error")
             return users_view(conn, 400, f)
         except users.UserError as err:
@@ -221,7 +223,7 @@ def register(app) -> None:
         work = users_admin.open_work(conn, login)
         return render_template("users_card.html", u=person, tab=tab, card_tabs=CARD_TABS, work=work, heirs=users_admin.heirs(conn, login),
                                defaults=users_admin.default_roles(conn, login), defaults_heir=users_admin.default_heir(conn, login),
-                               sessions=users_admin.sessions(conn, login, now), logins=users_admin.logins(conn, login, 50),
+                               sessions=users_admin.sessions(conn, login, now), logins=users_admin.logins(conn, login, 50), log_days=users_admin.LOG_DAYS,
                                actions=users_admin.actions(conn, login, 60 if tab == "journal" else 5), now=now,
                                restore_until=users_admin.restore_until, roles=roles.choices(conn),
                                points={p["id"]: p["name"] for p in points.list_points(conn)}, sheet_labels=_sheet_labels(conn),
@@ -242,7 +244,8 @@ def register(app) -> None:
             return redirect("/users/u/%s?tab=profile" % users.normalize(login))
         flash("Пользователь удалён из списка: вход закрыт. Передано: заказов %(orders)d, задач %(tasks)d, чатов %(chats)d, "
               "обязанностей ответственного по умолчанию %(defaults)d. Вернуть можно 30 дней во вкладке «Удалённые»." % handed, "ok")
-        return redirect("/users")
+        back = request.form.get("next", "")
+        return redirect(back if back in ("/b2b", "/b2b/debtors") else "/users")    # «Удалить клиента» of the B2B card comes back to «B2B»
 
     @app.route("/users/<login>/restore", methods=["POST"])
     def users_restore(login):
@@ -283,7 +286,7 @@ def register(app) -> None:
         now = now_iso()
         names = {u["login"]: u["display_name"] for u in users.list_users(conn)}
         open_rows = conn.execute("SELECT login FROM panel_session WHERE ended = '' GROUP BY login ORDER BY MAX(seen) DESC LIMIT 200").fetchall()
-        return render_template("users_security.html", logins=users_admin.logins(conn, None, 200, only_failed), only_failed=only_failed,
+        return render_template("users_security.html", logins=users_admin.logins(conn, None, 200, only_failed), only_failed=only_failed, log_days=users_admin.LOG_DAYS,
                                sessions=[dict(s, login=r[0]) for r in open_rows for s in users_admin.sessions(conn, r[0], now)],
                                names=names, main_login=app.config["AUTHOR"], main_name=users.main_name(conn),
                                policy=login_policy.get(conn, app.config), fields=login_policy.FIELDS, changes=login_policy.history(conn))

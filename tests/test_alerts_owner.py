@@ -110,6 +110,7 @@ def test_the_chats_without_an_order_go_to_the_account_responsible(tmp_path):
         assert chats_seen(conn, login) == {common} and urgent(conn, login) == {common}
     connections.set_responsible(conn, OTHER_ACCOUNT, "owner", staff_list(conn), NOW, "owner")
     assert chats_seen(conn, "owner") == {common} and chats_seen(conn, "olga") == set()
+    users.add_user(conn, "boss2", "длинный-пароль-2", NOW)          # the last administrator is never switched off (users._keep_an_owner, 2026-12-26)
     users.set_active(conn, "zamantyres", False, NOW, "owner")                 # a switched-off responsible: as when there is none
     assert theirs in chats_seen(conn, "olga")
 

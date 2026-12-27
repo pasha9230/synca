@@ -11,16 +11,19 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='office2-pages.css') }}">{# the catalog's filters: the look of the office's (_shop_filters.html) #}
 <link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='tour.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='shop-looks.css') }}">{# the styles of ⚙ «Вид кабинета» (b2b_look): CSS variables over the same pages #}
 </head>
-<body class="shop{% if session.get("user") and ui_new() %} ui-new{% endif %}{% if session.get("user") and view_only() %} shop-ro{% endif %}">
+<body class="shop{% if session.get("user") and ui_new() %} ui-new{% endif %}{% if session.get("user") and view_only() %} shop-ro{% endif %}"{% if shop_look is defined and shop_look and shop_look != "classic" %} data-look="{{ shop_look }}"{% endif %}>
 {% if session.get("user") %}
 {% set p = request.path %}{% set me = current_user() %}{% if me.acting %}<link rel="stylesheet" href="{{ url_for('static', filename='work-as.css') }}">
 {% include "_work_as_bar.html" %}{% endif %}
 <header class="shop-top"><div class="shop-top-in"><a class="shop-logo" href="/shop" aria-label="Шинтека — каталог"><span class="shop-logo-sh" aria-hidden="true"><svg viewBox="0 0 62 66" width="18" height="19" focusable="false"><polygon points="0,5 13,0 13,66 0,66"/><polygon points="24.5,0 37.5,5 37.5,66 24.5,66"/><polygon points="49,5 62,0 62,66 49,66"/><rect x="0" y="55" width="62" height="11"/></svg></span><span class="shop-logo-word" aria-hidden="true">интека</span></a>{# the logo of the Shinteka site («Ш» of three grooves + «интека»; the owner 2026-12-08) #}
-<div class="shop-top-right"><a class="shop-inbox" href="/shop/requests" title="Заявки покупателей" data-requests>{{ icon("inbox") }}<span class="sr-only">Заявки покупателей</span>{% if requests_new %}<b class="shop-count">{{ requests_new }}</b>{% endif %}</a>{% if me.display_name and me.display_name|lower != "тестовый клиент" %}<span class="shop-me">{{ me.display_name }}</span>{% endif %}{% if not me.acting %}<form method="post" action="/tour/again" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="tour-again" data-tour="again" aria-label="Пройти обзор заново"><span class="tour-again-long">Пройти обзор заново</span><span class="tour-again-short">Обзор</span></button></form>
+<div class="shop-top-right"><a class="shop-inbox" href="/shop/requests" title="Заявки покупателей" data-requests>{{ icon("inbox") }}<span class="sr-only">Заявки покупателей</span>{% if requests_new %}<b class="shop-count">{{ requests_new }}</b>{% endif %}</a>{% if me.display_name and me.display_name|lower != "тестовый клиент" %}<span class="shop-me">{{ me.display_name }}</span>{% endif %}<a class="shop-look-btn{% if p == '/shop/look' %} is-active{% endif %}" href="/shop/look" title="Вид кабинета: стиль и порядок разделов" aria-label="Вид кабинета" data-look-open>{{ icon("gear") }}</a>{# ⚙ also while the office works as the client (the owner 2026-12-26) #}
+{% if not me.acting %}<form method="post" action="/tour/again" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="tour-again" data-tour="again" aria-label="Пройти обзор заново"><span class="tour-again-long">Пройти обзор заново</span><span class="tour-again-short">Обзор</span></button></form>
 <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="icon-btn" title="Выйти">{{ icon("logout") }}<span class="sr-only">Выйти</span></button></form>{% endif %}</div></div>
 </header>
 {% if me.b2b_group %}{% include "_shop_b2b_bar.html" %}{% endif %}
+{% if shop_may_refer is defined and shop_may_refer and request.path != "/shop/refer" %}<div class="shop-refer-bar" data-refer-bar style="display:flex;justify-content:flex-end;padding:var(--s-2) var(--s-4)"><a class="btn btn--primary btn--sm" href="/shop/refer" data-refer-open>Передать клиента</a></div>{% endif %}
 <div class="shop-app">
 <aside class="sidebar shop-menu">{% include "_shop_nav.html" %}</aside>{# the sections: on the left like a point's, on a phone at the bottom (the owner 2026-12-10) #}
 <main class="main"><div class="page">

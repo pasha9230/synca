@@ -106,7 +106,7 @@ def test_a_new_client_gets_its_level_formats_and_limit_at_once(tmp_path):
     owner = owner_of(app)
     html = page(owner, "/b2b/new")
     assert "Авто — по объёму покупок" in html and "Ключевой — скидка 4 %" in html and 'name="limit"' in html
-    assert "— список пуст" in html and "Группа (свой список)" in html          # the old empty «Уровень»: said what it is
+    assert "— список пуст" in html and "Метка для фильтра (свой список)" in html          # the old empty «Уровень»: said what it is
     r = post(owner, "/b2b/new", "tok", login="shop2", password="длинный-пароль-2", name="Шиномонтаж Тест", tier="key", pin="1",
              limit="250 000", sells="1", hands="1")
     assert r.status_code == 302, r.get_data(as_text=True)[:400]

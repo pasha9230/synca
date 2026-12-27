@@ -124,7 +124,7 @@ def contact(conn, d: dict) -> List[bot.Out]:
     from . import bot_setup
     if bot_setup.on(conn, "ask"):                          # as «Связаться» of before: the next text goes to the manager
         d["state"]["ask"] = 1
-    return [{"text": bot.CONTACT + "\n\n" + help_text(conn), "buttons": help_rows(conn)}]
+    return [{"text": bot.contact_text(conn) + "\n\n" + help_text(conn), "buttons": help_rows(conn)}]
 
 
 def not_understood(conn, d: dict) -> List[bot.Out]:

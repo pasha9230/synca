@@ -25,7 +25,7 @@ from typing import Dict, List, Optional
 
 from . import b2b_program as program, users
 
-METHODS = (("sells", "Покупает у нас", "цена по уровню B2B (скидка от цены Авито) и по своим условиям клиента — всё ниже, в «Цены клиента»"),
+METHODS = (("sells", "Цена по уровню B2B", "цена по уровню B2B (скидка от цены Авито) и по своим условиям клиента — всё ниже, в «Цены клиента»"),
            ("issues", "Пункт B2B-партнёра", "мы привозим к нему заказы наших покупателей, он выдаёт; вознаграждение — ₽ за выданную шину"),
            ("hands", "Передаёт клиентов", "кнопка «Передать клиента» в его панели; бонус за шину по уровням «B2B → Передачи»"))
 FEE_MAX = 100000                              # order_report.MAX_POINT_FEE: the same bound as a point's fee
@@ -136,6 +136,31 @@ def state(conn, login: str, today: str) -> dict:
             "fee": fee(conn, login, today), "any": m["sells"] or m["issues"] or m["hands"]}
 
 
+ORDERS = ("orders", "Заказывает у нас", "корзина и оформление заказа в кабинете; выключено — вместо корзины «Свяжитесь с менеджером» и его "
+                                         "телефон. Цены не меняет (цена — «Цена по уровню B2B» выше и условия клиента)")
+
+
+def may_order(conn, login: str) -> bool:
+    """«Заказывает у нас» (the owner 2026-12-26): on for every client unless switched off in its card; off — the cart and the checkout lead
+    to «Свяжитесь с менеджером». Nothing of the prices."""
+    row = conn.execute("SELECT orders_off FROM b2b_client WHERE login = ?", (users.normalize(login),)).fetchone()
+    return not (row and row[0])
+
+
+def set_orders(conn, login: str, on: bool, now: str, author: str) -> bool:
+    """The switch «Заказывает у нас»; journal «b2b_orders_switch». False — already so."""
+    from . import b2b_clients
+    login = users.normalize(login)
+    if may_order(conn, login) == bool(on):
+        return False
+    conn.execute("INSERT INTO b2b_client (login, orders_off, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT (login) DO UPDATE SET "
+                 "orders_off = excluded.orders_off, updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+                 (login, 0 if on else 1, now, author))
+    b2b_clients._audit(conn, now, author, "b2b_orders_switch", {"login": login, "on": bool(on)})
+    conn.commit()
+    return True
+
+
 def save(conn, login: str, form, today: str, now: str, author: str) -> dict:
     """The switches and the fee of «Пункт B2B-партнёра» from the form (`sells`, `issues`, `hands` = "1"; `fee`). «Пункт B2B-партнёра» on makes the
     client's point once; the fee changes from today (a point's rate: the chains that end from today). Returns {changed, made, fee}."""
@@ -154,7 +179,8 @@ def save(conn, login: str, form, today: str, now: str, author: str) -> dict:
         fee_changed = bool(order_report.set_point_rates(conn, point_id, today, today, now, author, {"point_fee": value}))
         conn.commit()
     changed = program.set_models(conn, login, {k: form.get(k, "") for k, _n, _h in METHODS}, now, author)
-    return {"changed": changed or made or fee_changed, "made": made, "fee": fee_changed}
+    orders_changed = set_orders(conn, login, form.get(ORDERS[0]) == "1", now, author) if "orders_shown" in form else False   # the card's form only
+    return {"changed": changed or made or fee_changed or orders_changed, "made": made, "fee": fee_changed}
 
 
 # ---- «Цены клиента»: everything about the client's prices in one place -------------------------------------------------------------

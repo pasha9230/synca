@@ -1,0 +1,32 @@
+{# ⚙ «Вид кабинета» of a B2B client (routes_shop_b2b.shop_look_page, b2b_look; the owner 2026-12-26): the style and the order of the menu.
+   Only the look changes; kept on the server for this cabinet until somebody changes it. No script (the CSP of /shop): every choice is a form. #}
+{% extends "shop_base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}Вид кабинета{% endblock %}
+{% block content %}
+<h1 class="shop-h1">{{ icon("gear") }} Вид кабинета</h1>
+<p class="muted" style="margin:0">Меняется только внешний вид: разделы, кнопки и цены остаются прежними. Выбор сохраняется для этого кабинета, пока его не поменяют.{% if current_user().acting %} Вы работаете как клиент: клиент увидит то же самое.{% endif %}</p>
+<section class="card look-card" aria-labelledby="look-h" data-look-styles>
+<h2 id="look-h" class="look-h2">Стиль</h2>
+<div class="look-grid">{% for s in looks %}
+<form method="post" action="/shop/look" class="look-opt{% if s.on %} is-on{% endif %}" data-look-choice="{{ s.key }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="look" value="{{ s.key }}">
+<button type="submit" class="look-pick"{% if s.on %} aria-pressed="true"{% else %} aria-pressed="false"{% endif %}>
+<span class="look-swatch look-swatch--{{ s.key }}" aria-hidden="true"><i></i><i></i><i></i></span>
+<span class="look-name">{{ s.name }}{% if s.key == "classic" %} <span class="muted">· по умолчанию</span>{% endif %}{% if s.on %} <b class="look-now">{{ icon("check") }} выбран</b>{% endif %}</span>
+<span class="look-hint muted">{{ s.hint }}</span>
+</button></form>{% endfor %}
+</div>
+</section>
+<section class="card look-card" id="menu" aria-labelledby="menu-h" data-look-menu>
+<h2 id="menu-h" class="look-h2">Порядок разделов</h2>
+<p class="muted" style="margin:0 0 8px">Стрелками поднимите нужные разделы выше. На телефоне в нижней панели — те же разделы в этом порядке.</p>
+<ol class="look-menu">{% for it in menu %}
+<li class="look-row" data-menu-item="{{ it.href }}"><span class="look-row-name">{{ icon(it.icon) }} {{ it.label }}</span>
+<span class="look-row-act">
+<form method="post" action="/shop/look"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="move" value="{{ it.href }}"><input type="hidden" name="step" value="up"><button class="btn btn--secondary look-arrow" title="Выше" aria-label="«{{ it.label }}» выше"{% if loop.first %} disabled{% endif %}>{{ icon("arrow-up") }}</button></form>
+<form method="post" action="/shop/look"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="move" value="{{ it.href }}"><input type="hidden" name="step" value="down"><button class="btn btn--secondary look-arrow" title="Ниже" aria-label="«{{ it.label }}» ниже"{% if loop.last %} disabled{% endif %}>{{ icon("arrow-down") }}</button></form>
+</span></li>{% endfor %}
+</ol>
+</section>
+{% if changed %}<form method="post" action="/shop/look" data-look-reset><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="reset" value="1"><button class="btn btn--secondary" style="min-height:44px">Вернуть как было</button></form>{% endif %}
+{% endblock %}

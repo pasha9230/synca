@@ -389,6 +389,7 @@ def test_the_link_of_a_removed_user_ends_and_never_opens_a_later_user_of_the_nam
 def test_a_switched_off_user_gets_no_link_and_the_open_one_ends():
     conn = store.connect(":memory:")
     users.add_user(conn, "zaman", PASSWORD, NOW)
+    users.add_user(conn, "boss2", PASSWORD, NOW)          # the last administrator is never switched off (users._keep_an_owner, 2026-12-26)
     token = users.create_login_reset(conn, "zaman", NOW, "owner", "owner")
     users.set_active(conn, "zaman", False, NOW, "owner")
     assert users.find_login_reset(conn, token, NOW) is None
