@@ -77,7 +77,12 @@
 
 <section class="card" style="margin-bottom:var(--s-4)" data-report-points><div class="card-head"><h3>Точки</h3><span class="sub">шины к оплате — по итогу цепочки</span></div><div class="card-body table-x">
 {% if r.points %}<table class="table"><thead><tr><th>Точка</th><th>Шин к оплате</th><th>Продано</th><th>Невыкуп</th><th>Отмена</th><th>Невыкуп, %</th><th>По правилу дохода точек</th></tr></thead><tbody>
-{% for p in r.points %}<tr data-point="{{ p.name }}"><td>{{ p.name }}</td><td>{{ p.pay }}</td><td>{{ p.sold }}</td><td>{{ p.refused }}</td><td>{{ p.cancelled }}</td><td>{% if p.refuse_pct is not none %}{{ p.refuse_pct|pct(1) }} %{% elif not p.sold %}<span title="нет продаж за период">—</span>{% else %}—{% endif %}</td><td>{{ p.fee|money }}</td></tr>{% endfor %}</tbody></table>
+{% for p in r.points %}<tr data-point="{{ p.name }}"><td>{{ p.name }}</td><td>{{ p.pay }}</td><td>{{ p.sold }}</td><td>{{ p.refused }}</td><td>{{ p.cancelled }}</td><td>{% if p.refuse_pct is not none %}{{ p.refuse_pct|pct(1) }} %{% elif not p.sold %}<span title="нет продаж за период">—</span>{% else %}—{% endif %}</td><td>{{ p.fee|money }}</td></tr>{% endfor %}
+{% if r.points_apart or r.points_rest %}{% if r.points_apart and r.points_apart.since %}<tr data-points-apart><td colspan="6">Начислено после закрытия периода — в закрытый расчёт не вошло</td><td>{{ (-r.points_apart.since)|money }}</td></tr>{% endif %}
+{% if r.points_apart and r.points_apart.late %}<tr><td colspan="6">Учтено корректировками этих дней</td><td>{{ r.points_apart.late|money }}</td></tr>{% endif %}
+{% if r.points_rest %}<tr data-points-rest><td colspan="6">Заказы, проданные частями в двух периодах: начисление — в день первой продажи</td><td>{{ r.points_rest|money }}</td></tr>{% endif %}
+<tr class="strong" data-points-apart-total><td colspan="6">Итого точкам с учётом закрытия</td><td>{{ r.now.point_fees|money }}</td></tr>{% endif %}</tbody></table>
+{% if r.points_apart %}{% with a = r.points_apart %}{% include "_points_apart.html" %}{% endwith %}{% endif %}
 <p class="small muted">«По правилу дохода точек» — дни вне проверенного периода (как в разделе «Выплаты точкам»). {% if r.points_expense is not none %}В расходах периода «Выплата точкам»: {{ r.points_expense|money }}.{% endif %}</p>
 {% else %}<p class="muted">Нет данных.</p>{% endif %}</div></section>
 
