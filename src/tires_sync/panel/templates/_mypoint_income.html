@@ -51,7 +51,7 @@
 <label class="field"><span class="label">Сумма, ₽</span><input class="input" name="amount" inputmode="decimal" style="max-width:9rem" required></label>
 <label class="field" style="flex:1 1 12rem"><span class="label">Комментарий (необязательно)</span><input class="input" name="comment" maxlength="300"></label>
 <button class="btn btn--primary" style="min-height:44px" data-cash-save>Записать</button>
-<p class="small muted" style="flex-basis:100%;margin:0" data-cash-room>Сумма сразу уменьшит «К выплате».{% if v.cash_room is not none %} Можно снять до <b>{{ v.cash_room|money }}</b>: к выплате и ещё до {{ v.cash_limit|money }} в долг — долг погасится следующими начислениями.{% endif %}</p></form></details>{% endif %}
+<p class="small muted" style="flex-basis:100%;margin:0" data-cash-room>Сумма сразу уменьшит «К выплате».{% if v.cash_room is not none %} Можно снять до <b>{{ v.cash_room|money }}</b> — не больше «К выплате».{% endif %}</p></form></details>{% endif %}
 {% if v.cash %}<details class="inc-cash-list" data-cash-list{% if v.cash|selectattr("state", "equalto", "wait")|list %} open{% endif %}><summary class="small" style="min-height:44px">Снятия с кассы за период: {{ v.cash|length }}</summary>
 <div class="pt-scroll" style="overflow-x:auto"><table class="table" data-m-cards><thead><tr><th>Дата</th><th>Сумма</th><th>Комментарий</th><th>Статус</th></tr></thead><tbody>
 {% for c in v.cash %}<tr data-cash="{{ c.id }}"{% if c.state == "off" %} class="muted"{% endif %}><td>{{ c.day|short_dt }}</td><td>{{ c.amount|money }}</td><td>{{ c.comment or "—" }}</td>
