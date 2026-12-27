@@ -262,11 +262,16 @@ def test_only_the_money_right_presses(world, tmp_path):
 def test_a_correction_typed_by_hand_is_named_in_the_warning(world):
     conn, client, pid = world
     accrue(conn, 700)
-    assert "data-points-late-manual" not in text(client, "/finance/split/period/%d" % pid)
+
+    def asked(html):                                                                        # the words of the window of the button
+        return re.search(r'data-confirm-title="Учесть в следующем периоде\?" data-confirm="([^"]*)"', html).group(1)
+    html = text(client, "/finance/split/period/%d" % pid)
+    assert "data-points-late-manual" not in html and "ручные корректировки" not in asked(html) and "700 ₽" in asked(html)
     fs.add_adjust(conn, "2026-11-30", "Акк-1", "-700", "бонус точке", str(pid), NOW, "owner")
     conn.commit()
     html = text(client, "/finance/split/period/%d" % pid)
     assert "data-points-late-manual" in html and "бонус точке" in html and "начислено ещё 700 ₽" in html
+    assert "уже есть ручные корректировки (1 шт.)" in asked(html) and "второй раз" in asked(html) and "700 ₽" in asked(html)
 
 
 def test_the_dashboard_shows_the_closed_days_as_closed_and_the_late_sum_on_its_correction(world):
