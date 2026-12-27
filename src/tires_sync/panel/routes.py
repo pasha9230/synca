@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import sqlite3
 
 from flask import redirect, render_template, request, session
@@ -35,6 +36,7 @@ def register(app) -> None:
                     epoch = store.get_session_epoch(conn, epoch_login(conn, who))
                     sid = users_admin.signed_in(conn, who, ip, request.headers.get("User-Agent", ""), now_iso())   # «Входы и сессии»
                 except sqlite3.Error:                        # a busy base: no session without a mark (nobody could end that one)
+                    logging.getLogger(__name__).exception("a sign-in could not be written")     # the cause stays in the log
                     conn.rollback()
                     return render_template("login.html", error=BUSY), 503
                 drop_session()
